@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,27 +17,41 @@ jobs:
       DEVKITPRO: /opt/devkitpro
       DEVKITARM: /opt/devkitpro/devkitARM
       PATH: /opt/devkitpro/devkitARM/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure 3DS dev libraries & specs
+      - name: Normalize line endings & verify toolchain
+        shell: bash
         run: |
-          SPECS_PATH=$(find /opt/devkitpro -name "3ds.specs" 2>/dev/null | head -n 1 || true)
-          if [ -z "$SPECS_PATH" ] && command -v dkp-pacman >/dev/null 2>&1; then
-            dkp-pacman -Sy --noconfirm 3ds-dev
-            SPECS_PATH=$(find /opt/devkitpro -name "3ds.specs" 2>/dev/null | head -n 1 || true)
+          set -euo pipefail
+          if command -v dos2unix >/dev/null 2>&1; then
+            dos2unix Makefile .github/workflows/build.yml 2>/dev/null || true
+          else
+            sed -i 's/\r$//' Makefile .github/workflows/build.yml 2>/dev/null || true
           fi
-          echo "SPECS_PATH=$SPECS_PATH"
-          find /opt/devkitpro -maxdepth 4 -name "*specs*" 2>/dev/null || true
+          arm-none-eabi-gcc --version
+          ls -la /opt/devkitpro/devkitARM/arm-none-eabi/lib/3dsx.specs
+          ls -la /opt/devkitpro/tools/bin/3dsxtool
 
       - name: Build .3dsx
+        shell: bash
         run: |
+          set -euo pipefail
           make clean
-          make -j$(nproc)
+          make -j"$(nproc)"
+
+      - name: Verify artifact exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh magician_boa.3dsx
+          file magician_boa.3dsx || true
 
       - name: Upload magician_boa.3dsx
         uses: actions/upload-artifact@v4
         with:
           name: magician-boa-3dsx
           path: magician_boa.3dsx
+          if-no-files-found: error
