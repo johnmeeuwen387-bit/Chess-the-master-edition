@@ -1,45 +1,39 @@
-# devkitPro/devkitARM project Makefile
-# Build with: make
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
 
-TARGET      := magician_boa
-BUILD       := build
-SOURCES     := source
-INCLUDES    := source
+PREFIX := arm-none-eabi-
+CC := $(DEVKITARM)/bin/$(PREFIX)gcc
+LD := $(CC)
+OBJCOPY := $(DEVKITARM)/bin/$(PREFIX)objcopy
 
-CC          ?= arm-none-eabi-gcc
-STRIP       ?= arm-none-eabi-strip
-3DSXTOOL    ?= 3dsxtool
+TARGET := magician_boa
+BUILD := build
+SOURCES := source
 
-# libctru supplies 3DS system services. citro2d/citro3d are listed for
-# extension compatibility; this implementation renders with libctru console.
-LIBS        := -lcitro2d -lcitro3d -lctru
+ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+INCLUDES := -I$(DEVKITPRO)/libctru/include -I$(DEVKITPRO)/portlibs/3ds/include -I$(SOURCES)
+CFLAGS := -g -Wall -O2 -ffunction-sections -fdata-sections $(ARCH) $(INCLUDES) -D__3DS__
+LDFLAGS := -specs=3dsx.specs -specs=$(DEVKITPRO)/devkitARM/arm-none-eabi/lib/3ds.specs -g $(ARCH) -Wl,-Map,$(TARGET).map -Wl,--gc-sections
+LIBDIRS := -L$(DEVKITPRO)/libctru/lib -L$(DEVKITPRO)/portlibs/3ds/lib
+LIBS := -lcitro2d -lcitro3d -lctru -lm
 
-CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-OBJS        := $(addprefix $(BUILD)/,$(CFILES:.c=.o))
-
-ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
-CFLAGS      := -g -Wall -Wextra -Werror -O2 -mword-relocations -ffunction-sections \
-               -fdata-sections $(ARCH) -D_3DS
-CFLAGS      += $(foreach dir,$(INCLUDES),-I$(dir))
-LDFLAGS     := -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(TARGET).map \
-               -Wl,--gc-sections
+C_SOURCES := $(wildcard $(SOURCES)/*.c)
+OBJECTS := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(C_SOURCES))
 
 .PHONY: all clean
 
 all: $(TARGET).3dsx
 
-$(TARGET).elf: $(OBJS)
-	$(CC) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
-	$(STRIP) $@
-
 $(TARGET).3dsx: $(TARGET).elf
-	$(3DSXTOOL) $< $@
+	@mkdir -p $(dir $@)
+	$(DEVKITPRO)/tools/bin/3dsxtool $< $@
 
-$(BUILD)/%.o: $(SOURCES)/%.c | $(BUILD)
+$(TARGET).elf: $(OBJECTS)
+	$(LD) $(LDFLAGS) $(OBJECTS) $(LIBDIRS) $(LIBS) -o $@
+
+$(BUILD)/%.o: $(SOURCES)/%.c
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD):
-	@mkdir -p $@
-
 clean:
-	@rm -rf $(BUILD) $(TARGET).elf $(TARGET).3dsx $(TARGET).map
+	rm -rf $(BUILD) $(TARGET).elf $(TARGET).3dsx $(TARGET).map
