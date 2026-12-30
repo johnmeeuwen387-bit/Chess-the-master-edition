@@ -13,7 +13,15 @@ SOURCES := source
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 INCLUDES := -I$(DEVKITPRO)/libctru/include -I$(DEVKITPRO)/portlibs/3ds/include -I$(SOURCES)
 CFLAGS := -g -Wall -O2 -ffunction-sections -fdata-sections $(ARCH) $(INCLUDES) -D__3DS__
-LDFLAGS := -specs=$(DEVKITPRO)/libctru/3ds.specs -g $(ARCH) -Wl,-Map,$(TARGET).map -Wl,--gc-sections
+
+SPECS_FILE := $(firstword $(wildcard $(DEVKITPRO)/devkitARM/arm-none-eabi/lib/3ds.specs $(DEVKITPRO)/libctru/3ds.specs $(DEVKITPRO)/devkitpro-pkgbuild/3ds.specs))
+ifneq ($(SPECS_FILE),)
+  SPECS_FLAG := -specs=$(SPECS_FILE)
+else
+  SPECS_FLAG :=
+endif
+
+LDFLAGS := $(SPECS_FLAG) -g $(ARCH) -Wl,-Map,$(TARGET).map -Wl,--gc-sections
 LIBDIRS := -L$(DEVKITPRO)/libctru/lib -L$(DEVKITPRO)/portlibs/3ds/lib
 LIBS := -lcitro2d -lcitro3d -lctru -lm
 
