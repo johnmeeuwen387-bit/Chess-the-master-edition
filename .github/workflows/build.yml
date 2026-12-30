@@ -8,7 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: devkitpro/devkitarm:latest
+    container:
+      image: devkitpro/devkitarm:latest
     env:
       DEVKITPRO: /opt/devkitpro
       DEVKITARM: /opt/devkitpro/devkitARM
@@ -17,8 +18,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Ensure 3DS dev libraries & specs
+        run: |
+          SPECS_PATH=$(find /opt/devkitpro -name "3ds.specs" 2>/dev/null | head -n 1 || true)
+          if [ -z "$SPECS_PATH" ] && command -v dkp-pacman >/dev/null 2>&1; then
+            dkp-pacman -Sy --noconfirm 3ds-dev
+            SPECS_PATH=$(find /opt/devkitpro -name "3ds.specs" 2>/dev/null | head -n 1 || true)
+          fi
+          echo "SPECS_PATH=$SPECS_PATH"
+          find /opt/devkitpro -maxdepth 4 -name "*specs*" 2>/dev/null || true
+
       - name: Build .3dsx
-        run: make
+        run: |
+          make clean
+          make -j$(nproc)
 
       - name: Upload magician_boa.3dsx
         uses: actions/upload-artifact@v4
