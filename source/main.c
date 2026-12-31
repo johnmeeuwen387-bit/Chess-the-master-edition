@@ -1,7 +1,7 @@
 #include <3ds.h>
+#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
+#include <string.h>
 #include "audio_ndsp.h"
 #include "chess.h"
 #include "engine.h"
@@ -12,45 +12,51 @@
 
 int main(void) {
     gfxInitDefault();
-    srand((unsigned int)time(NULL));
+    gfxSet3D(false);
 
     bool sdReady = Storage_Init();
-    Storage_SetAvailable(sdReady);
-
     bool audioReady = Audio_Init();
     (void)audioReady;
 
-    UI_Init();
-
     ChessState game;
     Chess_Init(&game);
+    Engine_Init();
+    UI_Init();
 
-    ReviewLog *rev = UI_GetReview();
-    if (rev) Review_SetStart(rev, &game);
-
-    u64 prevTick = svcGetSystemTick();
+    u64 lastTick = svcGetSystemTick();
+    int aiThinkMs = 0;
 
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
-        if (down & KEY_START) break;
 
-        u64 nowTick = svcGetSystemTick();
-        int elapsedMs = (int)((nowTick - prevTick) * 1000ULL / SYSCLOCK_ARM11);
-        prevTick = nowTick;
-        if (elapsedMs < 0 || elapsedMs > 500) elapsedMs = 16;
+        if (down & KEY_SELECT && (held & KEY_START)) {
+            break;
+        }
 
-        ClockState *clk = UI_GetClock();
-        if (clk) Clock_Tick(clk, game.sideToMove, elapsedMs);
-        UI_TickModes(elapsedMs);
+        u64 now = svcGetSystemTick();
+        double deltaMs = (double)(now - lastTick) * 1000.0 / (double)SYSCLOCK_ARM11;
+        lastTick = now;
+        int elapsedMs = (deltaMs > 0.0 && deltaMs < 1000.0) ? (int)deltaMs : 16;
 
         UI_Update(&game, down, held);
+        UI_TickModes(elapsedMs);
+
+        ClockState *clk = UI_GetClock();
+        if (clk && !game.gameOver && UI_GetMode() == MODE_PLAY) {
+            Clock_Tick(clk, game.sideToMove, elapsedMs);
+        }
 
         if (UI_GetMode() == MODE_PLAY && !game.gameOver && game.sideToMove == SIDE_BLACK) {
-            ChessMove aiMove;
-            bool gotBook = Modes_PickBotOpeningMove(Engine_GetBot(), &game, &aiMove);
-            if (gotBook || Engine_ChooseMove(&game, &aiMove)) {
+            aiThinkMs += elapsedMs;
+            if (aiThinkMs >= 350) {
+                aiThinkMs = 0;
+                ChessMove aiMove;
+                bool gotBook = Modes_PickBotOpeningMove(Engine_GetBot(), &game, &aiMove);
+                if (!gotBook) {
+                    aiMove = Engine_ChooseMove(&game, Engine_GetBot());
+                }
                 ChessState before = game;
                 if (Chess_ApplyMove(&game, &aiMove)) {
                     if (clk) Clock_OnMove(clk, before.sideToMove);
@@ -58,6 +64,8 @@ int main(void) {
                     Storage_AppendMove(&game, aiMove);
                 }
             }
+        } else {
+            aiThinkMs = 0;
         }
 
         UI_Draw(&game, sdReady);
@@ -67,12 +75,9 @@ int main(void) {
         gspWaitForVBlank();
     }
 
-    if (sdReady) {
-        Storage_ExportPGN(&game);
-    }
-
     UI_Exit();
     Audio_Exit();
+    Storage_Exit();
     gfxExit();
     return 0;
 }
