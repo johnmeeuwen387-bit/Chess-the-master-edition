@@ -21,6 +21,7 @@ static ChessMove sPremove;
 static int sGameSlot = 1;
 static int sThemeIdx = 0;
 static int sFlairIdx = 0;
+static int sPromoChoice = 5; /* 5=Q, 4=R, 3=B, 2=N */
 static char sStatusMsg[64] = "Ready";
 
 static const char *kPieceNames[PIECE_COUNT] = {
@@ -38,6 +39,15 @@ static const char *kFlairNames[4] = {
 static const char *kModeNames[5] = {
     "PLAY", "RUSH", "STUDY", "BLIND", "REVIEW"
 };
+
+static const char *promo_name(int p) {
+    switch (p) {
+        case 2: return "N";
+        case 3: return "B";
+        case 4: return "R";
+        default: return "Q";
+    }
+}
 
 static void play_cue(SfxCue cue) {
     const char *path = NULL;
@@ -63,8 +73,26 @@ static bool try_custom_piece_pack(PieceSetId set, int pieceCode) {
 }
 
 static void commit_player_move(ChessState *game, ChessMove move) {
+    if (sMode == MODE_PUZZLES) {
+        bool ok = Modes_CheckPuzzleMove(&sModes, move, game);
+        play_cue(ok ? SFX_PUZZLE_OK : SFX_PUZZLE_BAD);
+        if (ok) {
+            snprintf(sStatusMsg, sizeof(sStatusMsg), "Rush +%d (streak %d)",
+                     sModes.rushScore, sModes.puzzleStreak);
+        } else {
+            snprintf(sStatusMsg, sizeof(sStatusMsg), "Miss! -10s");
+        }
+        sHasSelection = false;
+        sHasPendingMove = false;
+        return;
+    }
+
+    int piece = game->board[move.from];
+    int promo = (piece == 1 && move.to / 8 == 7) ? sPromoChoice :
+                ((piece == -1 && move.to / 8 == 0) ? sPromoChoice : 0);
+
     ChessState before = *game;
-    if (!Chess_ApplyMove(game, &move)) {
+    if (!Chess_ApplyMoveEx(game, &move, promo)) {
         snprintf(sStatusMsg, sizeof(sStatusMsg), "Illegal move");
         return;
     }
@@ -73,26 +101,39 @@ static void commit_player_move(ChessState *game, ChessMove move) {
     UI_RecordMoveReview(&before, game, game->san);
     Storage_AppendMove(game, move);
 
-    bool isCapture = (before.board[move.to] != 0);
-    play_cue(isCapture ? SFX_CAPTURE : SFX_MOVE);
+    bool isCapture = (before.board[move.to] != 0) ||
+                     ((piece == 1 || piece == -1) && move.to == before.epSquare);
 
-    if (sMode == MODE_PUZZLES) {
-        bool ok = Modes_CheckPuzzleMove(&sModes, move, game);
-        play_cue(ok ? SFX_PUZZLE_OK : SFX_PUZZLE_BAD);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), ok ? "Rush +%d (streak %d)" : "Miss! -10s",
-                 sModes.rushScore, sModes.puzzleStreak);
-    } else if (sMode == MODE_STUDY) {
-        bool ok = Modes_CheckStudyMove(&sModes, move, game);
-        play_cue(ok ? SFX_PUZZLE_OK : SFX_PUZZLE_BAD);
-        snprintf(sStatusMsg, sizeof(sStatusMsg),
-                 sModes.studyCompleted ? "Line complete!" : (ok ? "Theory hit" : "Off theory"));
-    } else if (sMode == MODE_BLIND) {
-        sModes.blindPoints += isCapture ? 2 : 1;
-        snprintf(sModes.lastBlindSan, sizeof(sModes.lastBlindSan), "%s", game->san);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), "Blind +%d (%s)",
-                 isCapture ? 2 : 1, Modes_BlindRank(sModes.blindPoints));
+    if (game->result == RESULT_CHECKMATE_WHITE || game->result == RESULT_CHECKMATE_BLACK) {
+        play_cue(SFX_CHECK);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Checkmate! %s", game->san);
+    } else if (game->result == RESULT_STALEMATE) {
+        play_cue(SFX_STYLE);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Stalemate");
+    } else if (game->result == RESULT_DRAW_50MOVE) {
+        play_cue(SFX_STYLE);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Draw: 50-move");
+    } else if (game->result == RESULT_DRAW_INSUFFICIENT) {
+        play_cue(SFX_STYLE);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Draw: material");
+    } else if (game->inCheck) {
+        play_cue(SFX_CHECK);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Check %s", game->san);
     } else {
-        snprintf(sStatusMsg, sizeof(sStatusMsg), "Move %s", game->san);
+        play_cue(isCapture ? SFX_CAPTURE : SFX_MOVE);
+        if (sMode == MODE_STUDY) {
+            bool ok = Modes_CheckStudyMove(&sModes, move, game);
+            play_cue(ok ? SFX_PUZZLE_OK : SFX_PUZZLE_BAD);
+            snprintf(sStatusMsg, sizeof(sStatusMsg),
+                     sModes.studyCompleted ? "Line complete!" : (ok ? "Theory hit" : "Off theory"));
+        } else if (sMode == MODE_BLIND) {
+            sModes.blindPoints += isCapture ? 2 : 1;
+            snprintf(sModes.lastBlindSan, sizeof(sModes.lastBlindSan), "%s", game->san);
+            snprintf(sStatusMsg, sizeof(sStatusMsg), "Blind +%d (%s)",
+                     isCapture ? 2 : 1, Modes_BlindRank(sModes.blindPoints));
+        } else {
+            snprintf(sStatusMsg, sizeof(sStatusMsg), "Move %s", game->san);
+        }
     }
 
     sHasSelection = false;
@@ -103,7 +144,15 @@ static void try_execute_premove(ChessState *game) {
     if (!sHasPremove || game->gameOver || game->sideToMove != SIDE_WHITE) return;
     ChessMove pm = sPremove;
     sHasPremove = false;
-    commit_player_move(game, pm);
+    ChessMove legal[256];
+    int n = Chess_GenerateLegal(game, legal, 256);
+    for (int i = 0; i < n; i++) {
+        if (legal[i].from == pm.from && legal[i].to == pm.to) {
+            commit_player_move(game, pm);
+            return;
+        }
+    }
+    snprintf(sStatusMsg, sizeof(sStatusMsg), "Premove cancelled");
 }
 
 static int touch_to_square(touchPosition touch, bool flip) {
@@ -133,6 +182,157 @@ static void draw_bgr8_rect(u8 *fb, int w, int h, int x, int y, int rw, int rh, u
     }
 }
 
+/* 16x16 pixel-art chess silhouettes: '.' empty, '#' fill */
+static void draw_piece_sprite(u8 *fb, int w, int h, int x, int y, int piece) {
+    static const char *kPawn[16] = {
+        "................",
+        "................",
+        "......####......",
+        ".....######.....",
+        ".....######.....",
+        "......####......",
+        ".....######.....",
+        "......####......",
+        "......####......",
+        ".....######.....",
+        "....########....",
+        "....########....",
+        "...##########...",
+        "..############..",
+        "..############..",
+        "................"
+    };
+    static const char *kKnight[16] = {
+        "................",
+        ".....###..#.....",
+        "....########....",
+        "...##########...",
+        "..###########...",
+        "..####.######...",
+        "..###..######...",
+        "..##..#######...",
+        "......######....",
+        ".....#######....",
+        "....########....",
+        "....########....",
+        "...##########...",
+        "..############..",
+        "..############..",
+        "................"
+    };
+    static const char *kBishop[16] = {
+        "................",
+        ".......##.......",
+        "......####......",
+        ".....##..##.....",
+        "....###..###....",
+        "....########....",
+        ".....######.....",
+        "......####......",
+        ".....######.....",
+        ".....######.....",
+        "....########....",
+        "....########....",
+        "...##########...",
+        "..############..",
+        "..############..",
+        "................"
+    };
+    static const char *kRook[16] = {
+        "................",
+        "..###.###.###...",
+        "..###.###.###...",
+        "..###########...",
+        "..###########...",
+        "...#########....",
+        "....#######.....",
+        "....#######.....",
+        "....#######.....",
+        "....#######.....",
+        "...#########....",
+        "...#########....",
+        "..###########...",
+        "..############..",
+        "..############..",
+        "................"
+    };
+    static const char *kQueen[16] = {
+        "................",
+        ".#...#.##.#...#.",
+        ".##.##.##.##.##.",
+        ".##.##.##.##.##.",
+        "..############..",
+        "..############..",
+        "...##########...",
+        "....########....",
+        "....########....",
+        "....########....",
+        "...##########...",
+        "...##########...",
+        "..############..",
+        "..############..",
+        "..############..",
+        "................"
+    };
+    static const char *kKing[16] = {
+        "................",
+        ".......##.......",
+        ".....######.....",
+        ".......##.......",
+        "....########....",
+        "...###.##.###...",
+        "..####.##.####..",
+        "..############..",
+        "...##########...",
+        "....########....",
+        "....########....",
+        "...##########...",
+        "..############..",
+        "..############..",
+        "..############..",
+        "................"
+    };
+
+    int type = (piece < 0) ? -piece : piece;
+    const char **mask = kPawn;
+    switch (type) {
+        case 1: mask = kPawn; break;
+        case 2: mask = kKnight; break;
+        case 3: mask = kBishop; break;
+        case 4: mask = kRook; break;
+        case 5: mask = kQueen; break;
+        case 6: mask = kKing; break;
+        default: return;
+    }
+
+    bool isWhite = (piece > 0);
+    u8 fr = isWhite ? 248 : 32;
+    u8 fg = isWhite ? 248 : 36;
+    u8 fbC = isWhite ? 244 : 46;
+    u8 or_ = isWhite ? 28 : 225;
+    u8 og = isWhite ? 28 : 228;
+    u8 ob = isWhite ? 32 : 235;
+
+    for (int ry = 0; ry < 16; ry++) {
+        for (int rx = 0; rx < 16; rx++) {
+            if (mask[ry][rx] == '#') {
+                /* Outline pass */
+                draw_bgr8_rect(fb, w, h, x + rx - 1, y + ry, 1, 1, or_, og, ob);
+                draw_bgr8_rect(fb, w, h, x + rx + 1, y + ry, 1, 1, or_, og, ob);
+                draw_bgr8_rect(fb, w, h, x + rx, y + ry - 1, 1, 1, or_, og, ob);
+                draw_bgr8_rect(fb, w, h, x + rx, y + ry + 1, 1, 1, or_, og, ob);
+            }
+        }
+    }
+    for (int ry = 0; ry < 16; ry++) {
+        for (int rx = 0; rx < 16; rx++) {
+            if (mask[ry][rx] == '#') {
+                draw_bgr8_rect(fb, w, h, x + rx, y + ry, 1, 1, fr, fg, fbC);
+            }
+        }
+    }
+}
+
 static u8 glyph_row(char c, int row) {
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
     switch (c) {
@@ -151,6 +351,7 @@ static u8 glyph_row(char c, int row) {
         case 'N': { static const u8 g[7]={0x11,0x19,0x15,0x13,0x11,0x11,0x11}; return g[row]; }
         case 'O': { static const u8 g[7]={0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}; return g[row]; }
         case 'P': { static const u8 g[7]={0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}; return g[row]; }
+        case 'Q': { static const u8 g[7]={0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}; return g[row]; }
         case 'R': { static const u8 g[7]={0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}; return g[row]; }
         case 'S': { static const u8 g[7]={0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}; return g[row]; }
         case 'T': { static const u8 g[7]={0x1F,0x04,0x04,0x04,0x04,0x04,0x04}; return g[row]; }
@@ -172,6 +373,9 @@ static u8 glyph_row(char c, int row) {
         case ':': { static const u8 g[7]={0x00,0x04,0x04,0x00,0x04,0x04,0x00}; return g[row]; }
         case '-': { static const u8 g[7]={0x00,0x00,0x00,0x1F,0x00,0x00,0x00}; return g[row]; }
         case '+': { static const u8 g[7]={0x00,0x04,0x04,0x1F,0x04,0x04,0x00}; return g[row]; }
+        case '=': { static const u8 g[7]={0x00,0x1F,0x00,0x1F,0x00,0x00,0x00}; return g[row]; }
+        case '!': { static const u8 g[7]={0x04,0x04,0x04,0x04,0x04,0x00,0x04}; return g[row]; }
+        case '#': { static const u8 g[7]={0x0A,0x1F,0x0A,0x0A,0x1F,0x0A,0x00}; return g[row]; }
         case '%': { static const u8 g[7]={0x18,0x19,0x02,0x04,0x08,0x13,0x03}; return g[row]; }
         default:  { static const u8 g[7]={0x00,0x00,0x00,0x00,0x00,0x00,0x00}; return g[row]; }
     }
@@ -223,6 +427,17 @@ void UI_RecordMoveReview(const ChessState *before, const ChessState *after, cons
 void UI_Update(ChessState *game, u32 down, u32 held) {
     (void)held;
     if (!game) return;
+
+    if (down & KEY_DUP) {
+        sPromoChoice = (sPromoChoice >= 5) ? 2 : sPromoChoice + 1;
+        play_cue(SFX_STYLE);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Promo:%s", promo_name(sPromoChoice));
+    }
+    if (down & KEY_DDOWN) {
+        sPromoChoice = (sPromoChoice <= 2) ? 5 : sPromoChoice - 1;
+        play_cue(SFX_STYLE);
+        snprintf(sStatusMsg, sizeof(sStatusMsg), "Promo:%s", promo_name(sPromoChoice));
+    }
 
     if (down & KEY_Y) {
         sFlipBoard = !sFlipBoard;
@@ -283,7 +498,7 @@ void UI_Update(ChessState *game, u32 down, u32 held) {
                 sHasSelection = true;
                 sHasPendingMove = false;
             } else {
-                ChessMove candidate = { .from = sSelectedSq, .to = sq, .promo = 0 };
+                ChessMove candidate = { .from = sSelectedSq, .to = sq, .promo = sPromoChoice };
                 if (game->sideToMove != SIDE_WHITE && sMode == MODE_PLAY) {
                     sPremove = candidate;
                     sHasPremove = true;
@@ -337,8 +552,8 @@ void UI_Draw(const ChessState *game, bool sdReady) {
              kModeNames[sMode], sClock.whiteMs / 1000, sClock.blackMs / 1000);
     draw_text_bgr8(topFb, 400, 240, 72, 66, hud, 230, 238, 250);
 
-    snprintf(hud, sizeof(hud), "PACK:%s FLAIR:%s",
-             kPieceNames[sProfile.pieceSet], kFlairNames[sFlairIdx]);
+    snprintf(hud, sizeof(hud), "PACK:%s FLAIR:%s P:%s",
+             kPieceNames[sProfile.pieceSet], kFlairNames[sFlairIdx], promo_name(sPromoChoice));
     draw_text_bgr8(topFb, 400, 240, 72, 82, hud, 140, 225, 190);
 
     draw_text_bgr8(topFb, 400, 240, 72, 102, sStatusMsg, 255, 220, 120);
@@ -363,19 +578,23 @@ void UI_Draw(const ChessState *game, bool sdReady) {
             bool light = ((row + col) % 2 == 0);
             int px = boardX + col * sqSize;
             int py = boardY + row * sqSize;
-            if (light) draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 224, 212, 190);
-            else       draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 88, 122, 92);
+            int file = sFlipBoard ? (7 - col) : col;
+            int rank = sFlipBoard ? row : (7 - row);
+            int sqIdx = rank * 8 + file;
+
+            if (sHasSelection && sSelectedSq == sqIdx) {
+                draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 240, 215, 95);
+            } else if (light) {
+                draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 224, 212, 190);
+            } else {
+                draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 88, 122, 92);
+            }
 
             if (!hideBoard && viewBoard) {
-                int file = sFlipBoard ? (7 - col) : col;
-                int rank = sFlipBoard ? row : (7 - row);
-                int piece = viewBoard->board[rank * 8 + file];
+                int piece = viewBoard->board[sqIdx];
                 if (piece != 0) {
                     (void)try_custom_piece_pack((PieceSetId)sProfile.pieceSet, piece);
-                    u8 pr = (piece > 0) ? 250 : 35;
-                    u8 pg = (piece > 0) ? 250 : 35;
-                    u8 pb = (piece > 0) ? 250 : 45;
-                    draw_bgr8_rect(botFb, 320, 240, px + 6, py + 6, sqSize - 12, sqSize - 12, pr, pg, pb);
+                    draw_piece_sprite(botFb, 320, 240, px + 6, py + 6, piece);
                 }
             }
         }
