@@ -7,30 +7,48 @@
 #include "engine.h"
 #include "modes.h"
 #include "review.h"
+#include "storage.h"
 
 typedef enum {
-    MODE_PLAY = 0,
-    MODE_PUZZLES = 1,
-    MODE_STUDY = 2,
-    MODE_BLIND = 3,
-    MODE_REVIEW = 4
-} UIMode;
+    FRAME_NONE = 0,
+    FRAME_BRONZE,
+    FRAME_GOLD,
+    FRAME_DIAMOND,
+    FRAME_NEON,
+    FRAME_MII_CREST,
+    FRAME_COUNT
+} PfpFrameId;
 
-typedef struct {
-    char username[32];
-    int elo;
-    int flair;
-    int pfp;
-    int theme;
-} UserProfile;
+typedef enum {
+    PIECE_CLASSIC = 0,
+    PIECE_NEO,
+    PIECE_WOOD,
+    PIECE_BASES,
+    PIECE_ICY_SEA,
+    PIECE_GLASS,
+    PIECE_3D_STAUNTON,
+    PIECE_COUNT
+} PieceSetId;
+
+typedef enum {
+    SFX_MOVE = 0,
+    SFX_CAPTURE,
+    SFX_CHECK,
+    SFX_PUZZLE_OK,
+    SFX_PUZZLE_BAD,
+    SFX_STYLE
+} SfxCue;
 
 void UI_Init(void);
+void UI_Exit(void);
+void UI_TickModes(int elapsedMs);
+void UI_RecordMoveReview(const ChessState *before, const ChessState *after, const char *san);
 void UI_Update(ChessState *game, u32 down, u32 held);
 void UI_Draw(const ChessState *game, bool sdReady);
+
 UIMode UI_GetMode(void);
-const UserProfile *UI_GetProfile(void);
-const ClockState *UI_GetClock(void);
-const ReviewLog *UI_GetReview(void);
-void UI_RecordMoveReview(const ChessState *before, const ChessState *after, const char *san);
+ClockState *UI_GetClock(void);
+ReviewLog *UI_GetReview(void);
+const StorageProfile *UI_GetProfile(void);
 
 #endif
