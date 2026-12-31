@@ -44,6 +44,6 @@ bool Modes_CheckStudyMove(ModeState *m, ChessMove move, ChessState *game);
 void Modes_RevealBlind(ModeState *m);
 const ChessPuzzle *Modes_GetPuzzle(const ModeState *m);
 const char *Modes_BlindRank(int points);
-bool Modes_PickBotOpeningMove(BotStyle style, const ChessState *game, ChessMove *outMove);
+bool Modes_PickBotOpeningMove(BotId style, const ChessState *game, ChessMove *outMove);
 
 #endif
