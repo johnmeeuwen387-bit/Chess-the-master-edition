@@ -1,12 +1,23 @@
 #include "chess.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int piece_val(int p) {
     static const int v[7] = {0, 100, 320, 330, 500, 900, 0};
     int a = (p < 0) ? -p : p;
     return (a >= 0 && a <= 6) ? v[a] : 0;
+}
+
+static char promo_char(int promoType) {
+    switch (promoType) {
+        case 2: return 'N';
+        case 3: return 'B';
+        case 4: return 'R';
+        case 5: return 'Q';
+        default: return 'Q';
+    }
 }
 
 static int char_to_piece(char c) {
@@ -40,8 +51,11 @@ void Chess_Init(ChessState *s) {
     s->epSquare = -1;
     s->castlingRights = 0x0F;
     s->moveCount = 0;
+    s->halfmoveClock = 0;
     s->evalCp = 0;
     s->gameOver = false;
+    s->inCheck = false;
+    s->result = RESULT_ONGOING;
     strcpy(s->san, "-");
     s->pgnMoves[0] = '\0';
 }
@@ -50,6 +64,7 @@ bool Chess_LoadFEN(ChessState *s, const char *fen) {
     if (!s || !fen || !fen[0]) return false;
     memset(s, 0, sizeof(*s));
     s->epSquare = -1;
+    s->result = RESULT_ONGOING;
 
     int rank = 7, file = 0;
     const char *p = fen;
@@ -86,7 +101,14 @@ bool Chess_LoadFEN(ChessState *s, const char *fen) {
     if (*p >= 'a' && *p <= 'h' && *(p + 1) >= '1' && *(p + 1) <= '8') {
         s->epSquare = (*(p + 1) - '1') * 8 + (*p - 'a');
     }
+    while (*p && *p != ' ') p++;
 
+    while (*p == ' ') p++;
+    if (isdigit((unsigned char)*p)) {
+        s->halfmoveClock = atoi(p);
+    }
+
+    s->inCheck = Chess_InCheck(s, s->sideToMove);
     strcpy(s->san, "-");
     s->evalCp = Chess_Evaluate(s);
     return true;
@@ -102,10 +124,23 @@ int Chess_Evaluate(const ChessState *s) {
     return score;
 }
 
+bool Chess_IsInsufficientMaterial(const ChessState *s) {
+    int wMinor = 0, bMinor = 0;
+    for (int i = 0; i < 64; i++) {
+        int p = s->board[i];
+        int type = (p < 0) ? -p : p;
+        if (type == 1 || type == 4 || type == 5) return false;
+        if (type == 2 || type == 3) {
+            if (p > 0) wMinor++;
+            else bMinor++;
+        }
+    }
+    return (wMinor <= 1 && bMinor <= 1);
+}
+
 bool Chess_IsSquareAttacked(const ChessState *s, int sq, int bySide) {
     int r = sq / 8, f = sq % 8;
 
-    /* Pawns */
     int pDir = (bySide > 0) ? -1 : 1;
     for (int df = -1; df <= 1; df += 2) {
         int nr = r + pDir, nf = f + df;
@@ -115,7 +150,6 @@ bool Chess_IsSquareAttacked(const ChessState *s, int sq, int bySide) {
         }
     }
 
-    /* Knights */
     static const int kr[8] = {2,2,1,1,-1,-1,-2,-2};
     static const int kf[8] = {1,-1,2,-2,2,-2,1,-1};
     for (int i = 0; i < 8; i++) {
@@ -126,7 +160,6 @@ bool Chess_IsSquareAttacked(const ChessState *s, int sq, int bySide) {
         }
     }
 
-    /* King */
     for (int dr = -1; dr <= 1; dr++) {
         for (int df = -1; df <= 1; df++) {
             if (dr == 0 && df == 0) continue;
@@ -138,7 +171,6 @@ bool Chess_IsSquareAttacked(const ChessState *s, int sq, int bySide) {
         }
     }
 
-    /* Orthogonal sliders (Rook / Queen) */
     static const int orDr[4] = {1,-1,0,0};
     static const int orDf[4] = {0,0,1,-1};
     for (int d = 0; d < 4; d++) {
@@ -154,7 +186,6 @@ bool Chess_IsSquareAttacked(const ChessState *s, int sq, int bySide) {
         }
     }
 
-    /* Diagonal sliders (Bishop / Queen) */
     static const int dgDr[4] = {1,1,-1,-1};
     static const int dgDf[4] = {1,-1,1,-1};
     for (int d = 0; d < 4; d++) {
@@ -202,7 +233,9 @@ static void apply_raw_move(ChessState *s, const ChessMove *m) {
         s->board[base + 0] = 0;
     }
 
-    s->board[m->to] = (m->promo != 0) ? (p > 0 ? m->promo : -m->promo) : p;
+    int promoType = (m->promo >= 2 && m->promo <= 5) ? m->promo : 5;
+    bool isPromoRank = (type == 1 && (m->to / 8 == 0 || m->to / 8 == 7));
+    s->board[m->to] = isPromoRank ? (p > 0 ? promoType : -promoType) : p;
     s->board[m->from] = 0;
     s->sideToMove = -s->sideToMove;
 }
@@ -313,15 +346,17 @@ int Chess_GenerateLegal(const ChessState *s, ChessMove *out, int maxMoves) {
     return legalCount;
 }
 
-bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
-    if (!s || !m || m->from < 0 || m->from >= 64 || m->to < 0 || m->to >= 64) return false;
+bool Chess_ApplyMoveEx(ChessState *s, const ChessMove *m, int promoPiece) {
+    if (!s || !m || s->gameOver || m->from < 0 || m->from >= 64 || m->to < 0 || m->to >= 64) return false;
 
     ChessMove legal[256];
     int n = Chess_GenerateLegal(s, legal, 256);
+    int matchedPromo = 0;
     bool isLegal = false;
     for (int i = 0; i < n; i++) {
         if (legal[i].from == m->from && legal[i].to == m->to) {
             isLegal = true;
+            matchedPromo = legal[i].promo;
             break;
         }
     }
@@ -332,6 +367,9 @@ bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
     int type = (p < 0) ? -p : p;
     int target = s->board[m->to];
     bool isCapture = (target != 0) || (type == 1 && m->to == s->epSquare);
+    bool isCastleKing = (type == 6 && (m->to - m->from == 2));
+    bool isCastleQueen = (type == 6 && (m->from - m->to == 2));
+    bool isPromo = (type == 1 && (m->to / 8 == 0 || m->to / 8 == 7));
 
     char fStr[3], tStr[3];
     sq_to_coord(m->from, fStr);
@@ -342,6 +380,9 @@ bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
         s->epSquare = (m->from + m->to) / 2;
     }
 
+    if (type == 1 || isCapture) s->halfmoveClock = 0;
+    else s->halfmoveClock++;
+
     if (type == 6) {
         s->castlingRights &= (moverSide > 0) ? ~3 : ~12;
     }
@@ -350,10 +391,47 @@ bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
     if (m->from == 56 || m->to == 56) s->castlingRights &= ~8;
     if (m->from == 63 || m->to == 63) s->castlingRights &= ~4;
 
-    apply_raw_move(s, m);
+    int chosenPromo = (promoPiece >= 2 && promoPiece <= 5) ? promoPiece :
+                      ((m->promo >= 2 && m->promo <= 5) ? m->promo : matchedPromo);
+    ChessMove eff = { m->from, m->to, chosenPromo };
+    apply_raw_move(s, &eff);
 
     s->moveCount++;
-    snprintf(s->san, sizeof(s->san), "%s%c%s", fStr, isCapture ? 'x' : '-', tStr);
+    s->inCheck = Chess_InCheck(s, s->sideToMove);
+
+    ChessMove replies[256];
+    int replyCount = Chess_GenerateLegal(s, replies, 256);
+
+    s->result = RESULT_ONGOING;
+    s->gameOver = false;
+    if (replyCount == 0) {
+        s->gameOver = true;
+        if (s->inCheck) {
+            s->result = (moverSide > 0) ? RESULT_CHECKMATE_WHITE : RESULT_CHECKMATE_BLACK;
+        } else {
+            s->result = RESULT_STALEMATE;
+        }
+    } else if (s->halfmoveClock >= 100) {
+        s->gameOver = true;
+        s->result = RESULT_DRAW_50MOVE;
+    } else if (Chess_IsInsufficientMaterial(s)) {
+        s->gameOver = true;
+        s->result = RESULT_DRAW_INSUFFICIENT;
+    }
+
+    const char *suffix = "";
+    if (s->result == RESULT_CHECKMATE_WHITE || s->result == RESULT_CHECKMATE_BLACK) suffix = "#";
+    else if (s->inCheck) suffix = "+";
+
+    if (isCastleKing) {
+        snprintf(s->san, sizeof(s->san), "O-O%s", suffix);
+    } else if (isCastleQueen) {
+        snprintf(s->san, sizeof(s->san), "O-O-O%s", suffix);
+    } else if (isPromo) {
+        snprintf(s->san, sizeof(s->san), "%s%c%s=%c%s", fStr, isCapture ? 'x' : '-', tStr, promo_char(chosenPromo), suffix);
+    } else {
+        snprintf(s->san, sizeof(s->san), "%s%c%s%s", fStr, isCapture ? 'x' : '-', tStr, suffix);
+    }
 
     size_t used = strlen(s->pgnMoves);
     if (used + 16 < sizeof(s->pgnMoves)) {
@@ -364,10 +442,10 @@ bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
         }
     }
 
-    ChessMove replies[256];
-    if (Chess_GenerateLegal(s, replies, 256) == 0) {
-        s->gameOver = true;
-    }
     s->evalCp = Chess_Evaluate(s);
     return true;
+}
+
+bool Chess_ApplyMove(ChessState *s, const ChessMove *m) {
+    return Chess_ApplyMoveEx(s, m, m ? m->promo : 0);
 }
