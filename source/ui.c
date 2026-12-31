@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define BOOK_PAGE_COUNT 16
+
 static UIMode sMode = MODE_PLAY;
 static ClockState sClock;
 static ModeState sModes;
@@ -24,6 +26,7 @@ static int sFlairIdx = 0;
 static int sPromoChoice = 5;
 static bool sBookOpen = false;
 static int sBookPage = 0;
+static int sBookBookmark = 0;
 static int sPeekFrames = 0;
 static char sStatusMsg[64] = "Ready";
 
@@ -35,61 +38,27 @@ typedef struct {
     const char *drill;
 } StoryCourse;
 
-static const StoryCourse kCourseBook[6] = {
-    {
-        "CH.1 PAWN COMET",
-        "GOTHAM CENTER LAW",
-        "HOLD E4 AND D4 LIKE STARLIGHT",
-        "DON'T DROP TEMPO ON EARLY PAWNS",
-        "DRILL: E2-E4 E7-E5 NF3 NC6"
-    },
-    {
-        "CH.2 KNIGHT WARP",
-        "TAL FORK OBSERVATORY",
-        "OUTPOSTS ON F5/D5 BEND THE BOARD",
-        "WATCH FOR DOUBLE ATTACKS ON K+R",
-        "DRILL: NF3-G5 F7-F6? QH5+"
-    },
-    {
-        "CH.3 BISHOP STARLIGHT",
-        "LONG DIAGONAL RAYS",
-        "PAIR BISHOPS WITH X-RAY PINS",
-        "TRADE ONLY WHEN OPENING FILES",
-        "DRILL: BC4 THEN NG5 PRESSURE"
-    },
-    {
-        "CH.4 ROOK DOME",
-        "7TH RANK INVASION",
-        "DOUBLING ROOKS CRUSHES BACK RANKS",
-        "CASTLE EARLY TO KEEP KING SAFE",
-        "DRILL: O-O THEN RAD1 / RFE1"
-    },
-    {
-        "CH.5 QUEEN SUPERNOVA",
-        "DEFLECTION & SACRIFICES",
-        "CALCULATE CHECKS BEFORE CAPTURES",
-        "WHEN IN DOUBT, OPEN THE KING",
-        "DRILL: QXH7+ KXH7 NG5+"
-    },
-    {
-        "CH.6 KING ENDGAME",
-        "KARPOV PROPHYLAXIS",
-        "ACTIVATE YOUR KING IN THE FINALE",
-        "OPPOSITION + PAWN BREAKS WIN",
-        "DRILL: KE2 THEN D5 / C5"
-    }
+static const StoryCourse kCourseBook[BOOK_PAGE_COUNT] = {
+    { "CH.1 PAWN COMET",       "GOTHAM CENTER LAW",     "HOLD E4 AND D4 LIKE STARLIGHT",     "DON'T DROP TEMPO ON EARLY PAWNS",     "DRILL: E2-E4 E7-E5 NF3 NC6" },
+    { "CH.2 KNIGHT WARP",      "TAL FORK OBSERVATORY",  "OUTPOSTS ON F5/D5 BEND THE BOARD",    "WATCH FOR DOUBLE ATTACKS ON K+R",     "DRILL: NF3-G5 F7-F6? QH5+" },
+    { "CH.3 BISHOP STARLIGHT", "LONG DIAGONAL RAYS",    "PAIR BISHOPS WITH X-RAY PINS",      "TRADE ONLY WHEN OPENING FILES",       "DRILL: BC4 THEN NG5 PRESSURE" },
+    { "CH.4 ROOK DOME",        "7TH RANK INVASION",     "DOUBLING ROOKS CRUSHES BACK RANKS",   "CASTLE EARLY TO KEEP KING SAFE",       "DRILL: O-O THEN RAD1 / RFE1" },
+    { "CH.5 QUEEN SUPERNOVA",  "DEFLECTION & TACTICS",  "CALCULATE CHECKS BEFORE CAPTURES",    "WHEN IN DOUBT, OPEN THE KING",        "DRILL: QXH7+ KXH7 NG5+" },
+    { "CH.6 KING ENDGAME",     "KARPOV PROPHYLAXIS",    "ACTIVATE YOUR KING IN THE FINALE",    "OPPOSITION + PAWN BREAKS WIN",         "DRILL: KE2 THEN D5 / C5" },
+    { "CH.7 SICILIAN NEBULA",  "ASYMMETRIC COUNTER",    "FIGHT FOR D4 ON BLACK'S TERMS",       "OPEN C-FILE FOR ROOK PRESSURE",       "DRILL: E4 C5 NF3 D6 D4 CXD4" },
+    { "CH.8 CARO-KANN SHIELD", "IRON LIGHT SQUARES",    "HOLD E5 WITH SOLID PAWN CHAINS",     "SWAP BAD BISHOPS AT THE RIGHT TIME",   "DRILL: E4 C6 D4 D5 NC3 DXE4" },
+    { "CH.9 LONDON ORBIT",     "QUIET GRAVITY",         "BUILD THE D4/BF4/E3 TRIANGLE",      "STAY FLEXIBLE AGAINST FLANK BREAKS",   "DRILL: D4 NF6 BF4 E6 E3 C5" },
+    { "CH.10 PIN PRISM",       "X-RAY ALIGNMENT",       "STACK QUEENS/ROOKS BEHIND PINS",     "WIN MATERIAL BY OVER-ATTACKING",      "DRILL: BG5 H6 BH4 G5 BG3" },
+    { "CH.11 DISCOVERY WARP",  "BLINDSIDE STRIKE",      "STEP ASIDE TO UNLEASH RAYS",          "CHECK WITH THE MOVING PIECE FIRST",   "DRILL: NE5+ OR BB5+ FORKS" },
+    { "CH.12 SACRIFICE COMET", "TAL INITIATIVE",        "TRADE MATERIAL FOR KING EXPOSURE",    "COUNT ATTACKERS VS DEFENDERS",         "DRILL: BXF7+ KXF7 NG5+" },
+    { "CH.13 PROPHYLAXIS",     "KARPOV RADAR",          "STOP THEIR COUNTERPLAY EARLY",       "IMPROVE WORST PIECE BEFORE ATTACK",   "DRILL: H3 OR A3 TO KILL JUMPS" },
+    { "CH.14 PAWN STORM",      "SHELTER BREACH",        "PUSH G4/H4 WHEN CENTER IS LOCKED",   "OPEN H-FILE FOR MATING NETS",         "DRILL: G4 H4 KG2 RG1" },
+    { "CH.15 ROOK LAB",        "BRIDGE & CUTOFF",       "DRIVE ENEMY KING OFF THE FILE",      "KEEP ROOK ACTIVE BEHIND PASSED PAWN", "DRILL: RA8+ KB7 RB8+" },
+    { "CH.16 FINAL CLOCK",     "BLINDFOLD CALM",        "VISUALIZE 2 PLIES BEFORE TOUCH",    "PREMOVE SAFE RECAPTURES ONLY",        "DRILL: BREATHE + 1.E4 E5" }
 };
 
 static const char *kPieceNames[PIECE_COUNT] = {
     "CLASSIC", "NEO", "WOOD", "BASES", "ICY SEA", "GLASS", "3D STAUNTON"
-};
-
-static const char *kFrameNames[FRAME_COUNT] = {
-    "NONE", "BRONZE", "GOLD", "DIAMOND", "NEON", "MII-CREST"
-};
-
-static const char *kFlairNames[4] = {
-    "LINKHUB", "TAL-FIRE", "BOA-ICE", "GOTHAM-APEX"
 };
 
 static const char *kModeNames[5] = {
@@ -365,6 +334,8 @@ void UI_Init(void) {
     sProfile.elo = 824;
     sProfile.frame = FRAME_NEON;
     sProfile.pieceSet = PIECE_NEO;
+    sBookBookmark = 0;
+    sBookPage = 0;
 }
 
 void UI_Exit(void) {
@@ -386,19 +357,26 @@ void UI_Update(ChessState *game, u32 down, u32 held) {
 
     if (down & KEY_START) {
         sBookOpen = !sBookOpen;
+        if (sBookOpen) sBookPage = sBookBookmark;
         Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), sBookOpen ? "Course Book OPEN" : "Book closed");
+        snprintf(sStatusMsg, sizeof(sStatusMsg),
+                 sBookOpen ? "Book CH.%d" : "Book closed", sBookPage + 1);
         return;
     }
 
     if (sBookOpen) {
         if (down & KEY_DRIGHT) {
-            sBookPage = (sBookPage + 1) % 6;
+            sBookPage = (sBookPage + 1) % BOOK_PAGE_COUNT;
             Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
         }
         if (down & KEY_DLEFT) {
-            sBookPage = (sBookPage + 5) % 6;
+            sBookPage = (sBookPage + BOOK_PAGE_COUNT - 1) % BOOK_PAGE_COUNT;
             Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
+        }
+        if (down & KEY_B) {
+            sBookBookmark = sBookPage;
+            Audio_PlayCue(AUDIO_CUE_PUZZLE_OK, 0.8f);
+            snprintf(sStatusMsg, sizeof(sStatusMsg), "Bookmarked CH.%d", sBookBookmark + 1);
         }
         return;
     }
@@ -454,7 +432,7 @@ void UI_Update(ChessState *game, u32 down, u32 held) {
         if (sMode == MODE_REVIEW) {
             Review_JumpNextBlunder(&sReview);
         } else if (sMode == MODE_BLIND) {
-            sPeekFrames = 120; /* ~2s peek */
+            sPeekFrames = 120;
             Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.7f);
             snprintf(sStatusMsg, sizeof(sStatusMsg), "Peek 2S");
         } else {
@@ -508,18 +486,23 @@ void UI_Draw(const ChessState *game, bool sdReady) {
         draw_bgr8_rect(topFb, 400, 240, 16, 16, 368, 208, 26, 36, 66);
         draw_bgr8_rect(topFb, 400, 240, 20, 20, 360, 200, 16, 22, 42);
         draw_text_bgr8(topFb, 400, 240, 32, 34, c->chapter, 120, 245, 255);
+        if (sBookPage == sBookBookmark) {
+            draw_text_bgr8(topFb, 400, 240, 310, 34, "BMK", 255, 225, 90);
+        }
         draw_text_bgr8(topFb, 400, 240, 32, 56, c->title, 255, 220, 120);
         draw_text_bgr8(topFb, 400, 240, 32, 92, c->line1, 235, 242, 255);
         draw_text_bgr8(topFb, 400, 240, 32, 112, c->line2, 210, 222, 245);
         draw_text_bgr8(topFb, 400, 240, 32, 152, c->drill, 130, 240, 185);
-        draw_text_bgr8(topFb, 400, 240, 32, 194, "DPAD L/R: PAGE   START: CLOSE", 170, 185, 220);
+        draw_text_bgr8(topFb, 400, 240, 32, 194, "L/R:PAGE  B:BOOKMARK  START:EXIT", 170, 185, 220);
 
         draw_bgr8_rect(botFb, 320, 240, 24, 48, 272, 144, 22, 28, 52);
         char pg[32];
-        snprintf(pg, sizeof(pg), "PAGE %d OF 6", sBookPage + 1);
-        draw_text_bgr8(botFb, 320, 240, 115, 74, pg, 255, 225, 130);
+        snprintf(pg, sizeof(pg), "PAGE %d OF %d", sBookPage + 1, BOOK_PAGE_COUNT);
+        draw_text_bgr8(botFb, 320, 240, 108, 74, pg, 255, 225, 130);
         draw_text_bgr8(botFb, 320, 240, 44, 112, "GOTHAM COMET COURSE BOOK", 210, 235, 255);
-        draw_text_bgr8(botFb, 320, 240, 44, 138, "ROSALINA STORYBOOK EDITION", 130, 220, 255);
+        char bmk[32];
+        snprintf(bmk, sizeof(bmk), "BOOKMARK: CH.%d", sBookBookmark + 1);
+        draw_text_bgr8(botFb, 320, 240, 88, 138, bmk, 130, 220, 255);
         return;
     }
 
@@ -541,8 +524,8 @@ void UI_Draw(const ChessState *game, bool sdReady) {
              kModeNames[sMode], sClock.whiteMs / 1000, sClock.blackMs / 1000);
     draw_text_bgr8(topFb, 400, 240, 72, 42, hud, 230, 238, 250);
 
-    snprintf(hud, sizeof(hud), "PACK:%s P:%s START:BOOK",
-             kPieceNames[sProfile.pieceSet], promo_name(sPromoChoice));
+    snprintf(hud, sizeof(hud), "PACK:%s P:%s BMK:CH.%d",
+             kPieceNames[sProfile.pieceSet], promo_name(sPromoChoice), sBookBookmark + 1);
     draw_text_bgr8(topFb, 400, 240, 72, 60, hud, 140, 225, 190);
     draw_text_bgr8(topFb, 400, 240, 72, 80, sStatusMsg, 255, 220, 120);
 
