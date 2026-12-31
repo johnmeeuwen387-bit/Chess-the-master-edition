@@ -20,7 +20,6 @@ int main(void) {
 
     ChessState game;
     Chess_Init(&game);
-    Engine_Init();
     UI_Init();
 
     u64 lastTick = svcGetSystemTick();
@@ -53,15 +52,17 @@ int main(void) {
             if (aiThinkMs >= 350) {
                 aiThinkMs = 0;
                 ChessMove aiMove;
-                bool gotBook = Modes_PickBotOpeningMove(Engine_GetBot(), &game, &aiMove);
-                if (!gotBook) {
-                    aiMove = Engine_ChooseMove(&game, Engine_GetBot());
+                bool gotMove = Modes_PickBotOpeningMove(Engine_GetBot(), &game, &aiMove);
+                if (!gotMove) {
+                    gotMove = Engine_ChooseMove(&game, &aiMove);
                 }
-                ChessState before = game;
-                if (Chess_ApplyMove(&game, &aiMove)) {
-                    if (clk) Clock_OnMove(clk, before.sideToMove);
-                    UI_RecordMoveReview(&before, &game, game.san);
-                    Storage_AppendMove(&game, aiMove);
+                if (gotMove) {
+                    ChessState before = game;
+                    if (Chess_ApplyMove(&game, &aiMove)) {
+                        if (clk) Clock_OnMove(clk, before.sideToMove);
+                        UI_RecordMoveReview(&before, &game, game.san);
+                        Storage_AppendMove(&game, aiMove);
+                    }
                 }
             }
         } else {
@@ -77,7 +78,6 @@ int main(void) {
 
     UI_Exit();
     Audio_Exit();
-    Storage_Exit();
     gfxExit();
     return 0;
 }
