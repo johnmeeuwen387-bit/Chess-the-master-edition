@@ -4,6 +4,8 @@
 #include <time.h>
 #include "chess.h"
 #include "engine.h"
+#include "modes.h"
+#include "review.h"
 #include "storage.h"
 #include "ui.h"
 
