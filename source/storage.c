@@ -19,7 +19,7 @@ bool Storage_Init(void) {
     return true;
 }
 
-bool Storage_SaveProfile(const Profile *p) {
+bool Storage_SaveProfile(const UserProfile *p) {
     if (!p) return false;
     FILE *f = fopen(ROOT "/profile.json", "w");
     if (!f) return false;
