@@ -58,29 +58,6 @@ void Modes_Init(ModeState *m) {
     snprintf(m->lastBlindSan, sizeof(m->lastBlindSan), "-");
 }
 
-void Clock_Init(ClockState *c, int baseSec, int incrementSec) {
-    memset(c, 0, sizeof(*c));
-    c->whiteMs = baseSec * 1000;
-    c->blackMs = baseSec * 1000;
-    c->incrementMs = incrementSec * 1000;
-}
-
-void Clock_OnMove(ClockState *c, int sideJustMoved) {
-    int incMs = c->incrementMs;
-    if (sideJustMoved > 0) c->whiteMs += incMs;
-    else c->blackMs += incMs;
-}
-
-void Clock_Tick(ClockState *c, int sideToMove, int elapsedMs) {
-    if (sideToMove > 0) {
-        c->whiteMs -= elapsedMs;
-        if (c->whiteMs < 0) c->whiteMs = 0;
-    } else {
-        c->blackMs -= elapsedMs;
-        if (c->blackMs < 0) c->blackMs = 0;
-    }
-}
-
 void Modes_Enter(ModeState *m, UIMode mode, ChessState *game) {
     m->boardHidden = (mode == MODE_BLIND);
     if (mode == MODE_PUZZLES) {
