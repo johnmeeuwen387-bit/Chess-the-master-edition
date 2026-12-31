@@ -6,7 +6,7 @@
 static PrintConsole topConsole;
 static PrintConsole bottomConsole;
 static UIMode mode = MODE_PLAY;
-static Profile profile = {"Magician", 820, 0, 0, 0};
+static UserProfile profile = {"Magician", 820, 0, 0, 0};
 static int cursor = 0, selected = -1, theme = 0, drill = 60;
 static const char *themes[] = {"Classic Green", "Wood", "Midnight", "Retro 2DS", "Neon Dark"};
 static const char *modes[] = {"PLAY ENGINE", "PUZZLES", "STUDY", "BLINDFOLD"};
@@ -17,7 +17,7 @@ void UI_Init(void) {
 }
 
 UIMode UI_GetMode(void) { return mode; }
-const Profile *UI_GetProfile(void) { return &profile; }
+const UserProfile *UI_GetProfile(void) { return &profile; }
 
 static int sq_from_touch(touchPosition t) {
     if (t.px < 32 || t.px >= 288 || t.py < 12 || t.py >= 220) return -1;
