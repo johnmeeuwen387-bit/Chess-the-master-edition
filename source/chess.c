@@ -279,7 +279,7 @@ bool Chess_ApplyMove(ChessState *s, ChessMove *m) {
         if (s->san[0] != '\0') append_san(s->san, sizeof(s->san), " ");
         if (s->sideToMove == SIDE_BLACK) {
             char b[48];
-            snprintf(b, sizeof(b), "%u. %s", s->fullmove, san);
+            snprintf(b, sizeof(b), "%lu. %s", (unsigned long)s->fullmove, san);
             append_san(s->san, sizeof(s->san), b);
         } else {
             append_san(s->san, sizeof(s->san), san);
