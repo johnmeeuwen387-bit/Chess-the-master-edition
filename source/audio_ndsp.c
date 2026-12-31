@@ -1,5 +1,6 @@
 #include "audio_ndsp.h"
 #include <3ds.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,24 @@ static u16 read_u16_le(const u8 *p) {
 
 static u32 read_u32_le(const u8 *p) {
     return (u32)(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24));
+}
+
+static void wait_channel_idle(void) {
+    if (sWaveQueued && (sWaveBuf.status == NDSP_WBUF_QUEUED || sWaveBuf.status == NDSP_WBUF_PLAYING)) {
+        ndspChnWaveBufClear(0);
+        int guard = 0;
+        while ((sWaveBuf.status == NDSP_WBUF_QUEUED || sWaveBuf.status == NDSP_WBUF_PLAYING) && guard++ < 50) {
+            svcSleepThread(1000000LL);
+        }
+    }
+}
+
+static bool ensure_buf(size_t bytes) {
+    if (bytes <= sBufCap && sBuf) return true;
+    if (sBuf) linearFree(sBuf);
+    sBuf = linearAlloc(bytes);
+    sBufCap = sBuf ? bytes : 0;
+    return sBuf != NULL;
 }
 
 bool Audio_Init(void) {
@@ -44,10 +63,59 @@ void Audio_Exit(void) {
     sWaveQueued = false;
 }
 
+static bool play_synth_tone(float freqStart, float freqEnd, int durationMs, float volume) {
+    if (!sReady) return false;
+    const u32 sampleRate = 22050;
+    u32 nsamples = (u32)((sampleRate * (u32)durationMs) / 1000U);
+    if (nsamples == 0) return false;
+    size_t bytes = nsamples * sizeof(s16);
+
+    wait_channel_idle();
+    if (!ensure_buf(bytes)) return false;
+
+    s16 *pcm = (s16 *)sBuf;
+    float phase = 0.0f;
+    float v = (volume < 0.0f) ? 0.0f : (volume > 1.0f ? 1.0f : volume);
+
+    for (u32 i = 0; i < nsamples; i++) {
+        float t = (float)i / (float)nsamples;
+        float freq = freqStart + (freqEnd - freqStart) * t;
+        phase += (2.0f * 3.14159265f * freq) / (float)sampleRate;
+        float env = (1.0f - t) * (1.0f - t);
+        float sample = sinf(phase) * env * v * 14000.0f;
+        pcm[i] = (s16)sample;
+    }
+
+    DSP_FlushDataCache(sBuf, bytes);
+    ndspChnSetRate(0, (float)sampleRate);
+    ndspChnSetFormat(0, NDSP_FORMAT_MONO_PCM16);
+
+    float mix[12] = {v, v, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    ndspChnSetMix(0, mix);
+
+    memset(&sWaveBuf, 0, sizeof(sWaveBuf));
+    sWaveBuf.data_vaddr = sBuf;
+    sWaveBuf.nsamples = nsamples;
+    sWaveBuf.looping = false;
+    sWaveBuf.status = NDSP_WBUF_FREE;
+
+    ndspChnWaveBufAdd(0, &sWaveBuf);
+    sWaveQueued = true;
+    return true;
+}
+
 bool Audio_PlayWav(const char *path, float volume) {
     if (!sReady || !path) return false;
     FILE *f = fopen(path, "rb");
-    if (!f) return false;
+    if (!f) {
+        /* Fallback synthesized cue based on filename */
+        if (strstr(path, "capture"))    return play_synth_tone(420.0f, 160.0f, 95, volume);
+        if (strstr(path, "check"))      return play_synth_tone(660.0f, 990.0f, 130, volume);
+        if (strstr(path, "puzzle_ok"))  return play_synth_tone(520.0f, 1040.0f, 140, volume);
+        if (strstr(path, "puzzle_bad")) return play_synth_tone(240.0f, 110.0f, 160, volume);
+        if (strstr(path, "style"))      return play_synth_tone(780.0f, 620.0f, 55, volume * 0.7f);
+        return play_synth_tone(320.0f, 220.0f, 55, volume * 0.8f);
+    }
 
     u8 riffHdr[12];
     if (fread(riffHdr, 1, 12, f) != 12) { fclose(f); return false; }
@@ -96,20 +164,8 @@ bool Audio_PlayWav(const char *path, float volume) {
     if (dataSize > 512 * 1024) dataSize = 512 * 1024;
     if (fseek(f, dataOffset, SEEK_SET) != 0) { fclose(f); return false; }
 
-    if (sWaveQueued && (sWaveBuf.status == NDSP_WBUF_QUEUED || sWaveBuf.status == NDSP_WBUF_PLAYING)) {
-        ndspChnWaveBufClear(0);
-        int guard = 0;
-        while ((sWaveBuf.status == NDSP_WBUF_QUEUED || sWaveBuf.status == NDSP_WBUF_PLAYING) && guard++ < 50) {
-            svcSleepThread(1000000LL);
-        }
-    }
-
-    if (dataSize > sBufCap) {
-        if (sBuf) linearFree(sBuf);
-        sBuf = linearAlloc(dataSize);
-        sBufCap = sBuf ? dataSize : 0;
-    }
-    if (!sBuf) { fclose(f); return false; }
+    wait_channel_idle();
+    if (!ensure_buf(dataSize)) { fclose(f); return false; }
 
     size_t got = fread(sBuf, 1, dataSize, f);
     fclose(f);
