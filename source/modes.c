@@ -59,10 +59,10 @@ void Modes_Init(ModeState *m) {
 }
 
 void Clock_Init(ClockState *c, int baseSec, int incrementSec) {
+    memset(c, 0, sizeof(*c));
     c->whiteMs = baseSec * 1000;
     c->blackMs = baseSec * 1000;
     c->incrementMs = incrementSec * 1000;
-    c->flaggedSide = 0;
 }
 
 void Clock_OnMove(ClockState *c, int sideJustMoved) {
@@ -72,13 +72,12 @@ void Clock_OnMove(ClockState *c, int sideJustMoved) {
 }
 
 void Clock_Tick(ClockState *c, int sideToMove, int elapsedMs) {
-    if (c->flaggedSide != 0) return;
     if (sideToMove > 0) {
         c->whiteMs -= elapsedMs;
-        if (c->whiteMs <= 0) { c->whiteMs = 0; c->flaggedSide = 1; }
+        if (c->whiteMs < 0) c->whiteMs = 0;
     } else {
         c->blackMs -= elapsedMs;
-        if (c->blackMs <= 0) { c->blackMs = 0; c->flaggedSide = -1; }
+        if (c->blackMs < 0) c->blackMs = 0;
     }
 }
 
