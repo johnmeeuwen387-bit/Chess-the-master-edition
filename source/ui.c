@@ -631,4 +631,67 @@ void UI_Draw(const ChessState *game, bool sdReady) {
         int page = (sBlindPage < totalPages) ? sBlindPage : (totalPages - 1);
         char hdr[48];
         snprintf(hdr, sizeof(hdr), "MOVES %d/%d:", page + 1, totalPages);
-        draw_text_bgr8(topFb, 4
+        draw_text_bgr8(topFb, 400, 240, 72, 104, hdr, 120, 240, 255);
+
+        const char *log = (game && game->pgnMoves[0]) ? game->pgnMoves : "(no moves yet)";
+        int len = (int)strlen(log);
+        int start = page * BLIND_PAGE_CHARS;
+        char lineA[BLIND_LINE_CHARS + 2] = {0};
+        char lineB[BLIND_LINE_CHARS + 2] = {0};
+        if (start < len) {
+            int nA = len - start;
+            if (nA > BLIND_LINE_CHARS) nA = BLIND_LINE_CHARS;
+            memcpy(lineA, log + start, (size_t)nA);
+            if (start + nA < len) {
+                int nB = len - (start + nA);
+                if (nB > BLIND_LINE_CHARS) nB = BLIND_LINE_CHARS;
+                memcpy(lineB, log + start + nA, (size_t)nB);
+            }
+        }
+        draw_text_bgr8(topFb, 400, 240, 72, 122, lineA, 240, 245, 255);
+        if (lineB[0]) draw_text_bgr8(topFb, 400, 240, 72, 138, lineB, 200, 215, 240);
+        draw_text_bgr8(topFb, 400, 240, 72, 164, "L/R:PAGE  X:PEEK  TOUCH:MOVE", 255, 180, 120);
+    }
+
+    const int boardX = 40, boardY = 8, sqSize = 28;
+    bool blindClosed = (sMode == MODE_BLIND && sPeekFrames <= 0);
+
+    if (blindClosed) {
+        draw_bgr8_rect(botFb, 320, 240, boardX, boardY, sqSize * 8, sqSize * 8, 22, 26, 44);
+        draw_text_bgr8(botFb, 320, 240, 82, 100, "BLINDFOLD BOARD CLOSED", 130, 235, 255);
+        draw_text_bgr8(botFb, 320, 240, 74, 122, "LISTEN TO MOVES + TOUCH", 220, 225, 240);
+    } else {
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                bool light = ((row + col) % 2 == 0);
+                int px = boardX + col * sqSize;
+                int py = boardY + row * sqSize;
+                int file = sFlipBoard ? (7 - col) : col;
+                int rank = sFlipBoard ? row : (7 - row);
+                int sqIdx = rank * 8 + file;
+
+                if (sHasSelection && sSelectedSq == sqIdx) {
+                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 240, 215, 95);
+                } else if (light) {
+                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 224, 212, 190);
+                } else {
+                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 88, 122, 92);
+                }
+                if (viewBoard && viewBoard->board[sqIdx] != 0) {
+                    draw_piece_sprite(botFb, 320, 240, px + 6, py + 6, viewBoard->board[sqIdx]);
+                }
+            }
+        }
+    }
+
+    if (sdReady) {
+        draw_bgr8_rect(topFb, 400, 240, 376, 220, 12, 12, 60, 220, 120);
+    } else {
+        draw_bgr8_rect(topFb, 400, 240, 376, 220, 12, 12, 180, 60, 60);
+    }
+}
+
+UIMode UI_GetMode(void) { return sMode; }
+ClockState *UI_GetClock(void) { return &sClock; }
+ReviewLog *UI_GetReview(void) { return &sReview; }
+const StorageProfile *UI_GetProfile(void) { return &sProfile; }
