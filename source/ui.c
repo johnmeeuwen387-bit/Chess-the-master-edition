@@ -4,6 +4,9 @@
 #include <string.h>
 
 #define BOOK_PAGE_COUNT 16
+#define BLIND_LINE_CHARS 54
+#define BLIND_LINES_PER_PAGE 2
+#define BLIND_PAGE_CHARS (BLIND_LINE_CHARS * BLIND_LINES_PER_PAGE)
 
 static UIMode sMode = MODE_PLAY;
 static ClockState sClock;
@@ -27,6 +30,7 @@ static int sPromoChoice = 5;
 static bool sBookOpen = false;
 static int sBookPage = 0;
 static int sBookBookmark = 0;
+static int sBlindPage = 0;
 static int sPeekFrames = 0;
 static char sStatusMsg[64] = "Ready";
 
@@ -72,6 +76,13 @@ static const char *promo_name(int p) {
         case 4: return "R";
         default: return "Q";
     }
+}
+
+static int blind_total_pages(const ChessState *game) {
+    if (!game || !game->pgnMoves[0]) return 1;
+    int len = (int)strlen(game->pgnMoves);
+    int pages = (len + BLIND_PAGE_CHARS - 1) / BLIND_PAGE_CHARS;
+    return (pages < 1) ? 1 : pages;
 }
 
 static void play_piece_cue(int pieceType, bool isCapture, bool isCastle, bool inCheck, ChessResult res) {
@@ -170,6 +181,7 @@ static void commit_player_move(ChessState *game, ChessMove move) {
         sModes.blindPoints += isCapture ? 2 : 1;
         snprintf(sModes.lastBlindSan, sizeof(sModes.lastBlindSan), "%s", game->san);
         snprintf(sStatusMsg, sizeof(sStatusMsg), "BLIND #%d: %s", game->moveCount, game->san);
+        sBlindPage = blind_total_pages(game) - 1;
     } else if (game->gameOver) {
         snprintf(sStatusMsg, sizeof(sStatusMsg), "END: %s", game->san);
     } else if (game->inCheck) {
@@ -312,304 +324,4 @@ static u8 glyph_row(char c, int row) {
         case 'R': { static const u8 g[7]={0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}; return g[row]; }
         case 'S': { static const u8 g[7]={0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}; return g[row]; }
         case 'T': { static const u8 g[7]={0x1F,0x04,0x04,0x04,0x04,0x04,0x04}; return g[row]; }
-        case 'U': { static const u8 g[7]={0x11,0x11,0x11,0x11,0x11,0x11,0x0E}; return g[row]; }
-        case 'V': { static const u8 g[7]={0x11,0x11,0x11,0x11,0x11,0x0A,0x04}; return g[row]; }
-        case 'W': { static const u8 g[7]={0x11,0x11,0x11,0x15,0x15,0x1B,0x11}; return g[row]; }
-        case 'X': { static const u8 g[7]={0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}; return g[row]; }
-        case 'Y': { static const u8 g[7]={0x11,0x11,0x0A,0x04,0x04,0x04,0x04}; return g[row]; }
-        case '0': { static const u8 g[7]={0x0E,0x13,0x15,0x15,0x19,0x11,0x0E}; return g[row]; }
-        case '1': { static const u8 g[7]={0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}; return g[row]; }
-        case '2': { static const u8 g[7]={0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}; return g[row]; }
-        case '3': { static const u8 g[7]={0x1E,0x01,0x01,0x0E,0x01,0x01,0x1E}; return g[row]; }
-        case '4': { static const u8 g[7]={0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}; return g[row]; }
-        case '5': { static const u8 g[7]={0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}; return g[row]; }
-        case '6': { static const u8 g[7]={0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}; return g[row]; }
-        case '7': { static const u8 g[7]={0x1F,0x01,0x02,0x04,0x08,0x08,0x08}; return g[row]; }
-        case '8': { static const u8 g[7]={0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}; return g[row]; }
-        case '9': { static const u8 g[7]={0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}; return g[row]; }
-        case ':': { static const u8 g[7]={0x00,0x04,0x04,0x00,0x04,0x04,0x00}; return g[row]; }
-        case '-': { static const u8 g[7]={0x00,0x00,0x00,0x1F,0x00,0x00,0x00}; return g[row]; }
-        case '+': { static const u8 g[7]={0x00,0x04,0x04,0x1F,0x04,0x04,0x00}; return g[row]; }
-        case '=': { static const u8 g[7]={0x00,0x1F,0x00,0x1F,0x00,0x00,0x00}; return g[row]; }
-        case '!': { static const u8 g[7]={0x04,0x04,0x04,0x04,0x04,0x00,0x04}; return g[row]; }
-        case '#': { static const u8 g[7]={0x0A,0x1F,0x0A,0x0A,0x1F,0x0A,0x00}; return g[row]; }
-        case '?': { static const u8 g[7]={0x0E,0x11,0x02,0x04,0x04,0x00,0x04}; return g[row]; }
-        case '/': { static const u8 g[7]={0x01,0x02,0x04,0x08,0x10,0x00,0x00}; return g[row]; }
-        default:  { static const u8 g[7]={0x00,0x00,0x00,0x00,0x00,0x00,0x00}; return g[row]; }
-    }
-}
-
-static void draw_text_bgr8(u8 *fb, int w, int h, int x, int y, const char *s, u8 r, u8 g, u8 b) {
-    int cx = x;
-    for (int i = 0; s[i] != '\0'; i++) {
-        for (int ry = 0; ry < 7; ry++) {
-            u8 bits = glyph_row(s[i], ry);
-            for (int rx = 0; rx < 5; rx++) {
-                if (bits & (1 << (4 - rx))) {
-                    draw_bgr8_rect(fb, w, h, cx + rx, y + ry, 1, 1, r, g, b);
-                }
-            }
-        }
-        cx += 6;
-    }
-}
-
-void UI_Init(void) {
-    sMode = MODE_PLAY;
-    Clock_Init(&sClock, 300, 3);
-    Modes_Init(&sModes);
-    Review_Init(&sReview);
-
-    memset(&sProfile, 0, sizeof(sProfile));
-    snprintf(sProfile.username, sizeof(sProfile.username), "LinkHub");
-    sProfile.elo = 824;
-    sProfile.frame = FRAME_NEON;
-    sProfile.pieceSet = PIECE_NEO;
-    sBookBookmark = 0;
-    sBookPage = 0;
-}
-
-void UI_Exit(void) {
-    Storage_SaveProfile(&sProfile);
-}
-
-void UI_TickModes(int elapsedMs) {
-    Modes_Tick(&sModes, elapsedMs);
-    if (sPeekFrames > 0) sPeekFrames--;
-}
-
-void UI_RecordMoveReview(const ChessState *before, const ChessState *after, const char *san) {
-    Review_Record(&sReview, before, after, san);
-}
-
-void UI_Update(ChessState *game, u32 down, u32 held) {
-    (void)held;
-    if (!game) return;
-
-    if (down & KEY_START) {
-        sBookOpen = !sBookOpen;
-        if (sBookOpen) sBookPage = sBookBookmark;
-        Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
-        snprintf(sStatusMsg, sizeof(sStatusMsg),
-                 sBookOpen ? "Book CH.%d" : "Book closed", sBookPage + 1);
-        return;
-    }
-
-    if (sBookOpen) {
-        if (down & KEY_DRIGHT) {
-            sBookPage = (sBookPage + 1) % BOOK_PAGE_COUNT;
-            Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
-        }
-        if (down & KEY_DLEFT) {
-            sBookPage = (sBookPage + BOOK_PAGE_COUNT - 1) % BOOK_PAGE_COUNT;
-            Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.85f);
-        }
-        if (down & KEY_B) {
-            sBookBookmark = sBookPage;
-            Audio_PlayCue(AUDIO_CUE_PUZZLE_OK, 0.8f);
-            snprintf(sStatusMsg, sizeof(sStatusMsg), "Bookmarked CH.%d", sBookBookmark + 1);
-        }
-        return;
-    }
-
-    if (down & KEY_DUP) {
-        sPromoChoice = (sPromoChoice >= 5) ? 2 : sPromoChoice + 1;
-        Audio_PlayCue(AUDIO_CUE_STYLE, 0.8f);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), "Promo:%s", promo_name(sPromoChoice));
-    }
-    if (down & KEY_DDOWN) {
-        sPromoChoice = (sPromoChoice <= 2) ? 5 : sPromoChoice - 1;
-        Audio_PlayCue(AUDIO_CUE_STYLE, 0.8f);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), "Promo:%s", promo_name(sPromoChoice));
-    }
-
-    if (down & KEY_Y) {
-        sFlipBoard = !sFlipBoard;
-        Audio_PlayCue(AUDIO_CUE_STYLE, 0.8f);
-    }
-
-    if (down & KEY_SELECT) {
-        sProfile.pieceSet = (sProfile.pieceSet + 1) % PIECE_COUNT;
-        sProfile.frame = (sProfile.frame + 1) % FRAME_COUNT;
-        sFlairIdx = (sFlairIdx + 1) % 4;
-        sThemeIdx = (sThemeIdx + 1) % 4;
-        sGameSlot = (sGameSlot % 20) + 1;
-        Audio_PlayCue(AUDIO_CUE_STYLE, 0.85f);
-        snprintf(sStatusMsg, sizeof(sStatusMsg), "Pack:%s", kPieceNames[sProfile.pieceSet]);
-    }
-
-    if (down & KEY_R) {
-        if (sMode == MODE_REVIEW) {
-            Review_Step(&sReview, 1);
-        } else {
-            sMode = (UIMode)((sMode + 1) % 5);
-            Modes_Enter(&sModes, sMode, game);
-            if (sMode == MODE_BLIND) sModes.boardHidden = true;
-            sHasSelection = false;
-            sHasPendingMove = false;
-        }
-    }
-
-    if (down & KEY_L) {
-        if (sMode == MODE_REVIEW) {
-            Review_Step(&sReview, -1);
-        } else {
-            sConfirmMoves = !sConfirmMoves;
-            snprintf(sStatusMsg, sizeof(sStatusMsg), "Confirm:%s", sConfirmMoves ? "ON" : "OFF");
-        }
-    }
-
-    if (down & KEY_X) {
-        if (sMode == MODE_REVIEW) {
-            Review_JumpNextBlunder(&sReview);
-        } else if (sMode == MODE_BLIND) {
-            sPeekFrames = 120;
-            Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, 0.7f);
-            snprintf(sStatusMsg, sizeof(sStatusMsg), "Peek 2S");
-        } else {
-            Storage_ExportSlotPGN(game, sGameSlot);
-            snprintf(sStatusMsg, sizeof(sStatusMsg), "Saved game_%02d.pgn", sGameSlot);
-        }
-    }
-
-    if (down & KEY_TOUCH) {
-        touchPosition touch;
-        hidTouchRead(&touch);
-        int sq = touch_to_square(touch, sFlipBoard);
-        if (sq >= 0) {
-            if (!sHasSelection) {
-                sSelectedSq = sq;
-                sHasSelection = true;
-                sHasPendingMove = false;
-            } else {
-                ChessMove candidate = { .from = sSelectedSq, .to = sq, .promo = sPromoChoice };
-                if (game->sideToMove != SIDE_WHITE && sMode == MODE_PLAY) {
-                    sPremove = candidate;
-                    sHasPremove = true;
-                    sHasSelection = false;
-                    Audio_PlayCue(AUDIO_CUE_PREMOVE, 0.85f);
-                    snprintf(sStatusMsg, sizeof(sStatusMsg), "Premove armed");
-                } else if (sConfirmMoves && (!sHasPendingMove || sPendingMove.to != sq)) {
-                    sPendingMove = candidate;
-                    sHasPendingMove = true;
-                    snprintf(sStatusMsg, sizeof(sStatusMsg), "Tap again to confirm");
-                } else {
-                    commit_player_move(game, candidate);
-                }
-            }
-        }
-    }
-
-    if (sMode == MODE_PLAY && !game->gameOver && game->sideToMove == SIDE_WHITE && sHasPremove) {
-        try_execute_premove(game);
-    }
-}
-
-void UI_Draw(const ChessState *game, bool sdReady) {
-    u8 *topFb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
-    u8 *botFb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
-
-    draw_bgr8_rect(topFb, 400, 240, 0, 0, 400, 240, 14, 18, 34);
-    draw_bgr8_rect(botFb, 320, 240, 0, 0, 320, 240, 12, 14, 24);
-
-    if (sBookOpen) {
-        const StoryCourse *c = &kCourseBook[sBookPage];
-        draw_bgr8_rect(topFb, 400, 240, 16, 16, 368, 208, 26, 36, 66);
-        draw_bgr8_rect(topFb, 400, 240, 20, 20, 360, 200, 16, 22, 42);
-        draw_text_bgr8(topFb, 400, 240, 32, 34, c->chapter, 120, 245, 255);
-        if (sBookPage == sBookBookmark) {
-            draw_text_bgr8(topFb, 400, 240, 310, 34, "BMK", 255, 225, 90);
-        }
-        draw_text_bgr8(topFb, 400, 240, 32, 56, c->title, 255, 220, 120);
-        draw_text_bgr8(topFb, 400, 240, 32, 92, c->line1, 235, 242, 255);
-        draw_text_bgr8(topFb, 400, 240, 32, 112, c->line2, 210, 222, 245);
-        draw_text_bgr8(topFb, 400, 240, 32, 152, c->drill, 130, 240, 185);
-        draw_text_bgr8(topFb, 400, 240, 32, 194, "L/R:PAGE  B:BOOKMARK  START:EXIT", 170, 185, 220);
-
-        draw_bgr8_rect(botFb, 320, 240, 24, 48, 272, 144, 22, 28, 52);
-        char pg[32];
-        snprintf(pg, sizeof(pg), "PAGE %d OF %d", sBookPage + 1, BOOK_PAGE_COUNT);
-        draw_text_bgr8(botFb, 320, 240, 108, 74, pg, 255, 225, 130);
-        draw_text_bgr8(botFb, 320, 240, 44, 112, "GOTHAM COMET COURSE BOOK", 210, 235, 255);
-        char bmk[32];
-        snprintf(bmk, sizeof(bmk), "BOOKMARK: CH.%d", sBookBookmark + 1);
-        draw_text_bgr8(botFb, 320, 240, 88, 138, bmk, 130, 220, 255);
-        return;
-    }
-
-    const ChessState *viewBoard = game;
-    if (sMode == MODE_REVIEW) {
-        const ChessState *snap = Review_GetBoardAtCursor(&sReview);
-        if (snap) viewBoard = snap;
-    }
-
-    int cp = viewBoard ? viewBoard->evalCp : 0;
-    int whitePct = 50 + (cp / 12);
-    if (whitePct < 5) whitePct = 5;
-    if (whitePct > 95) whitePct = 95;
-    draw_bgr8_rect(topFb, 400, 240, 72, 16, 320, 12, 40, 40, 48);
-    draw_bgr8_rect(topFb, 400, 240, 72, 16, (320 * whitePct) / 100, 12, 235, 235, 240);
-
-    char hud[96];
-    snprintf(hud, sizeof(hud), "MODE:%s W:%dS B:%dS",
-             kModeNames[sMode], sClock.whiteMs / 1000, sClock.blackMs / 1000);
-    draw_text_bgr8(topFb, 400, 240, 72, 42, hud, 230, 238, 250);
-
-    snprintf(hud, sizeof(hud), "PACK:%s P:%s BMK:CH.%d",
-             kPieceNames[sProfile.pieceSet], promo_name(sPromoChoice), sBookBookmark + 1);
-    draw_text_bgr8(topFb, 400, 240, 72, 60, hud, 140, 225, 190);
-    draw_text_bgr8(topFb, 400, 240, 72, 80, sStatusMsg, 255, 220, 120);
-
-    if (sMode == MODE_BLIND) {
-        draw_text_bgr8(topFb, 400, 240, 72, 104, "MOVES FROM START:", 120, 240, 255);
-        const char *log = (game && game->pgnMoves[0]) ? game->pgnMoves : "(no moves yet)";
-        char lineA[56], lineB[56];
-        snprintf(lineA, sizeof(lineA), "%.54s", log);
-        size_t len = strlen(log);
-        if (len > 54) snprintf(lineB, sizeof(lineB), "%.54s", log + 54);
-        else lineB[0] = '\0';
-        draw_text_bgr8(topFb, 400, 240, 72, 122, lineA, 240, 245, 255);
-        if (lineB[0]) draw_text_bgr8(topFb, 400, 240, 72, 138, lineB, 200, 215, 240);
-        draw_text_bgr8(topFb, 400, 240, 72, 164, "X: 2S PEEK   TOUCH: BLIND MOVE", 255, 180, 120);
-    }
-
-    const int boardX = 40, boardY = 8, sqSize = 28;
-    bool blindClosed = (sMode == MODE_BLIND && sPeekFrames <= 0);
-
-    if (blindClosed) {
-        draw_bgr8_rect(botFb, 320, 240, boardX, boardY, sqSize * 8, sqSize * 8, 22, 26, 44);
-        draw_text_bgr8(botFb, 320, 240, 82, 100, "BLINDFOLD BOARD CLOSED", 130, 235, 255);
-        draw_text_bgr8(botFb, 320, 240, 74, 122, "LISTEN TO MOVES + TOUCH", 220, 225, 240);
-    } else {
-        for (int row = 0; row < 8; row++) {
-            for (int col = 0; col < 8; col++) {
-                bool light = ((row + col) % 2 == 0);
-                int px = boardX + col * sqSize;
-                int py = boardY + row * sqSize;
-                int file = sFlipBoard ? (7 - col) : col;
-                int rank = sFlipBoard ? row : (7 - row);
-                int sqIdx = rank * 8 + file;
-
-                if (sHasSelection && sSelectedSq == sqIdx) {
-                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 240, 215, 95);
-                } else if (light) {
-                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 224, 212, 190);
-                } else {
-                    draw_bgr8_rect(botFb, 320, 240, px, py, sqSize, sqSize, 88, 122, 92);
-                }
-                if (viewBoard && viewBoard->board[sqIdx] != 0) {
-                    draw_piece_sprite(botFb, 320, 240, px + 6, py + 6, viewBoard->board[sqIdx]);
-                }
-            }
-        }
-    }
-
-    if (sdReady) {
-        draw_bgr8_rect(topFb, 400, 240, 376, 220, 12, 12, 60, 220, 120);
-    }
-}
-
-UIMode UI_GetMode(void) { return sMode; }
-ClockState *UI_GetClock(void) { return &sClock; }
-ReviewLog *UI_GetReview(void) { return &sReview; }
-const StorageProfile *UI_GetProfile(void) { return &sProfile; }
+        case 'U': { static const u8 g[7]={0x11,0x11,0x11,0x11,0x11,0x11,
