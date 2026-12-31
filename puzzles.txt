@@ -1,0 +1,8 @@
+650|5|1|d1d8|6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1|Back-rank rook mate
+750|1|-1|d5c2|4k3/8/8/3N4/8/8/4R3/4K3 b - - 0 1|Fork king + rook
+850|2|1|e2h5|4k3/4r3/8/8/8/8/4B3/4K3 w - - 0 1|Pin defender to king
+950|4|-1|e5c3|6k1/5ppp/8/4b3/8/8/4R3/4K3 b - - 0 1|Discovered check
+1050|3|1|b2g7|6k1/8/8/8/8/8/1Q6/7K w - - 0 1|Skewer along diagonal
+1150|7|-1|c3h2|6k1/5ppp/8/8/8/2B5/8/6K1 b - - 0 1|Greek-gift attack
+1250|6|1|e4e5|8/8/4k3/8/4P3/8/8/4K3 w - - 0 1|Push with opposition
+1350|0|-1|f7f1|7k/5Rpp/8/8/8/8/8/6K1 b - - 0 1|Corridor checkmate
