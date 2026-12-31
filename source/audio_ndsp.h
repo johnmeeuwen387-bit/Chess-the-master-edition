@@ -25,6 +25,7 @@ typedef enum {
 bool Audio_Init(void);
 void Audio_Exit(void);
 bool Audio_PlayWav(const char *path, float volume);
+bool Audio_TryPlayWav(const char *path, float volume);
 bool Audio_PlayCue(AudioCueId cue, float volume);
 
 #endif
