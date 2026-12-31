@@ -3,70 +3,53 @@
 
 #include <stdbool.h>
 #include "chess.h"
-#include "engine.h"
 
 typedef enum {
     MODE_PLAY = 0,
-    MODE_PUZZLES = 1,
-    MODE_STUDY = 2,
-    MODE_BLIND = 3,
-    MODE_REVIEW = 4
+    MODE_PUZZLES,
+    MODE_STUDY,
+    MODE_BLIND,
+    MODE_REVIEW
 } UIMode;
 
-typedef enum {
-    MOTIF_MATE1 = 0,
-    MOTIF_FORK,
-    MOTIF_PIN,
-    MOTIF_SKEWER,
-    MOTIF_DISCOVERY,
-    MOTIF_BACK_RANK,
-    MOTIF_ENDGAME,
-    MOTIF_SACRIFICE
-} PuzzleMotif;
+typedef struct {
+    int whiteMs;
+    int blackMs;
+    int incrementSec;
+} ClockState;
 
 typedef struct {
-    int id;
-    int rating;
-    PuzzleMotif motif;
-    int sideToMove;
-    char fen[96];
-    char bestUci[8];
-    char hint[48];
-    const char *styleTag;
+    char fen[128];
+    char bestUci[16];
+    char hint[64];
 } ChessPuzzle;
 
 typedef struct {
-    int puzzleRating;
-    int puzzleStreak;
+    int rushTimerSec;
     int rushScore;
     int rushBest;
-    int rushTimerSec;
-    bool rushActive;
-    int activePuzzleIdx;
-    int recentPuzzleIds[6];
-    int recentCursor;
+    int puzzleStreak;
+    int puzzleIndex;
 
-    int studyIndex;
-    int studyStep;
-    int studyTotalSteps;
+    int studyLine;
+    int studyPly;
     bool studyCompleted;
 
     int blindPoints;
-    int blindReveals;
     bool boardHidden;
     char lastBlindSan[16];
 } ModeState;
 
+void Clock_Init(ClockState *c, int baseSec, int incrementSec);
+void Clock_OnMove(ClockState *c, int sideJustMoved);
+
 void Modes_Init(ModeState *m);
 void Modes_Enter(ModeState *m, UIMode mode, ChessState *game);
 void Modes_Tick(ModeState *m, int elapsedMs);
+const ChessPuzzle *Modes_GetPuzzle(const ModeState *m);
 bool Modes_CheckPuzzleMove(ModeState *m, ChessMove move, ChessState *game);
-bool Modes_CheckStudyMove(ModeState *m, ChessMove move, const ChessState *game);
+bool Modes_CheckStudyMove(ModeState *m, ChessMove move, ChessState *game);
 void Modes_RevealBlind(ModeState *m);
 const char *Modes_BlindRank(int points);
-const ChessPuzzle *Modes_GetPuzzle(const ModeState *m);
-const char *Modes_MotifName(PuzzleMotif motif);
-bool Modes_LoadCustomPuzzles(ModeState *m, const char *path);
-bool Modes_PickBotOpeningMove(BotId bot, const ChessState *game, ChessMove *outMove);
 
 #endif
