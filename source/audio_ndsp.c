@@ -63,10 +63,10 @@ void Audio_Exit(void) {
     sWaveQueued = false;
 }
 
-static bool play_synth_tone(float freqStart, float freqEnd, int durationMs, float volume) {
+static bool play_synth_shape(float f0, float f1, int ms, float volume, int waveType) {
     if (!sReady) return false;
     const u32 sampleRate = 22050;
-    u32 nsamples = (u32)((sampleRate * (u32)durationMs) / 1000U);
+    u32 nsamples = (u32)((sampleRate * (u32)ms) / 1000U);
     if (nsamples == 0) return false;
     size_t bytes = nsamples * sizeof(s16);
 
@@ -79,11 +79,24 @@ static bool play_synth_tone(float freqStart, float freqEnd, int durationMs, floa
 
     for (u32 i = 0; i < nsamples; i++) {
         float t = (float)i / (float)nsamples;
-        float freq = freqStart + (freqEnd - freqStart) * t;
+        float freq = f0 + (f1 - f0) * t;
         phase += (2.0f * 3.14159265f * freq) / (float)sampleRate;
         float env = (1.0f - t) * (1.0f - t);
-        float sample = sinf(phase) * env * v * 14000.0f;
-        pcm[i] = (s16)sample;
+        float s = 0.0f;
+
+        if (waveType == 0) {
+            /* Soft sine / wood tap */
+            s = sinf(phase);
+        } else if (waveType == 1) {
+            /* Triangle / chime */
+            float p = fmodf(phase / (2.0f * 3.14159265f), 1.0f);
+            s = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
+        } else {
+            /* Crisp noise burst */
+            u32 seed = (u32)(i * 1103515245u + 12345u);
+            s = ((float)(seed & 0xFFFFu) / 32768.0f) - 1.0f;
+        }
+        pcm[i] = (s16)(s * env * v * 14000.0f);
     }
 
     DSP_FlushDataCache(sBuf, bytes);
@@ -104,17 +117,41 @@ static bool play_synth_tone(float freqStart, float freqEnd, int durationMs, floa
     return true;
 }
 
+bool Audio_PlayCue(AudioCueId cue, float volume) {
+    switch (cue) {
+        case AUDIO_CUE_PAWN:       return play_synth_shape(300.0f, 240.0f, 50, volume, 0);
+        case AUDIO_CUE_KNIGHT:     return play_synth_shape(520.0f, 780.0f, 75, volume, 1);
+        case AUDIO_CUE_BISHOP:     return play_synth_shape(640.0f, 510.0f, 85, volume, 1);
+        case AUDIO_CUE_ROOK:       return play_synth_shape(210.0f, 150.0f, 95, volume, 0);
+        case AUDIO_CUE_QUEEN:      return play_synth_shape(880.0f, 1180.0f, 110, volume, 1);
+        case AUDIO_CUE_KING:       return play_synth_shape(190.0f, 130.0f, 140, volume, 0);
+        case AUDIO_CUE_CAPTURE:    return play_synth_shape(460.0f, 120.0f, 105, volume, 2);
+        case AUDIO_CUE_CASTLE:     return play_synth_shape(390.0f, 585.0f, 125, volume, 1);
+        case AUDIO_CUE_CHECK:      return play_synth_shape(740.0f, 1110.0f, 145, volume, 1);
+        case AUDIO_CUE_MATE:       return play_synth_shape(987.0f, 493.0f, 240, volume, 1);
+        case AUDIO_CUE_DRAW:       return play_synth_shape(440.0f, 440.0f, 150, volume * 0.8f, 0);
+        case AUDIO_CUE_PREMOVE:    return play_synth_shape(600.0f, 600.0f, 40, volume * 0.7f, 1);
+        case AUDIO_CUE_PUZZLE_OK:  return play_synth_shape(587.0f, 1174.0f, 140, volume, 1);
+        case AUDIO_CUE_PUZZLE_BAD: return play_synth_shape(220.0f, 105.0f, 170, volume, 2);
+        case AUDIO_CUE_BOOK_PAGE:  return play_synth_shape(720.0f, 960.0f, 70, volume * 0.85f, 1);
+        case AUDIO_CUE_STYLE:      return play_synth_shape(780.0f, 620.0f, 55, volume * 0.75f, 1);
+        default:                   return play_synth_shape(320.0f, 220.0f, 55, volume, 0);
+    }
+}
+
 bool Audio_PlayWav(const char *path, float volume) {
     if (!sReady || !path) return false;
     FILE *f = fopen(path, "rb");
     if (!f) {
-        /* Fallback synthesized cue based on filename */
-        if (strstr(path, "capture"))    return play_synth_tone(420.0f, 160.0f, 95, volume);
-        if (strstr(path, "check"))      return play_synth_tone(660.0f, 990.0f, 130, volume);
-        if (strstr(path, "puzzle_ok"))  return play_synth_tone(520.0f, 1040.0f, 140, volume);
-        if (strstr(path, "puzzle_bad")) return play_synth_tone(240.0f, 110.0f, 160, volume);
-        if (strstr(path, "style"))      return play_synth_tone(780.0f, 620.0f, 55, volume * 0.7f);
-        return play_synth_tone(320.0f, 220.0f, 55, volume * 0.8f);
+        if (strstr(path, "capture"))    return Audio_PlayCue(AUDIO_CUE_CAPTURE, volume);
+        if (strstr(path, "castle"))     return Audio_PlayCue(AUDIO_CUE_CASTLE, volume);
+        if (strstr(path, "mate"))       return Audio_PlayCue(AUDIO_CUE_MATE, volume);
+        if (strstr(path, "check"))      return Audio_PlayCue(AUDIO_CUE_CHECK, volume);
+        if (strstr(path, "puzzle_ok"))  return Audio_PlayCue(AUDIO_CUE_PUZZLE_OK, volume);
+        if (strstr(path, "puzzle_bad")) return Audio_PlayCue(AUDIO_CUE_PUZZLE_BAD, volume);
+        if (strstr(path, "book"))       return Audio_PlayCue(AUDIO_CUE_BOOK_PAGE, volume);
+        if (strstr(path, "style"))      return Audio_PlayCue(AUDIO_CUE_STYLE, volume);
+        return Audio_PlayCue(AUDIO_CUE_PAWN, volume);
     }
 
     u8 riffHdr[12];
