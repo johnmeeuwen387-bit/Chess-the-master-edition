@@ -85,14 +85,11 @@ static bool play_synth_shape(float f0, float f1, int ms, float volume, int waveT
         float s = 0.0f;
 
         if (waveType == 0) {
-            /* Soft sine / wood tap */
             s = sinf(phase);
         } else if (waveType == 1) {
-            /* Triangle / chime */
             float p = fmodf(phase / (2.0f * 3.14159265f), 1.0f);
             s = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
         } else {
-            /* Crisp noise burst */
             u32 seed = (u32)(i * 1103515245u + 12345u);
             s = ((float)(seed & 0xFFFFu) / 32768.0f) - 1.0f;
         }
@@ -139,10 +136,11 @@ bool Audio_PlayCue(AudioCueId cue, float volume) {
     }
 }
 
-bool Audio_PlayWav(const char *path, float volume) {
+static bool play_wav_internal(const char *path, float volume, bool fallbackSynth) {
     if (!sReady || !path) return false;
     FILE *f = fopen(path, "rb");
     if (!f) {
+        if (!fallbackSynth) return false;
         if (strstr(path, "capture"))    return Audio_PlayCue(AUDIO_CUE_CAPTURE, volume);
         if (strstr(path, "castle"))     return Audio_PlayCue(AUDIO_CUE_CASTLE, volume);
         if (strstr(path, "mate"))       return Audio_PlayCue(AUDIO_CUE_MATE, volume);
@@ -225,4 +223,12 @@ bool Audio_PlayWav(const char *path, float volume) {
     ndspChnWaveBufAdd(0, &sWaveBuf);
     sWaveQueued = true;
     return true;
+}
+
+bool Audio_TryPlayWav(const char *path, float volume) {
+    return play_wav_internal(path, volume, false);
+}
+
+bool Audio_PlayWav(const char *path, float volume) {
+    return play_wav_internal(path, volume, true);
 }
