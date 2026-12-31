@@ -16,6 +16,7 @@ bool Storage_Init(void) {
     if (!make_dir("sdmc:/3ds")) return false;
     if (!make_dir(ROOT)) return false;
     if (!make_dir(ROOT "/pfp")) return false;
+    if (!make_dir(ROOT "/sfx")) return false;
     return true;
 }
 
