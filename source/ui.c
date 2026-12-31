@@ -8,12 +8,16 @@ static PrintConsole bottomConsole;
 static UIMode mode = MODE_PLAY;
 static UserProfile profile = {"Magician", 820, 0, 0, 0};
 static int cursor = 0, selected = -1, theme = 0, drill = 60;
-static const char *themes[] = {"Classic Green", "Wood", "Midnight", "Retro 2DS", "Neon Dark"};
-static const char *modes[] = {"PLAY ENGINE", "PUZZLES", "STUDY", "BLINDFOLD"};
+static int lastPly = -1;
+static bool needsRedraw = true;
+static const char *themes[] = {"Green", "Wood", "Night", "2DS", "Neon"};
+static const char *modes[] = {"PLAY", "PUZZLE", "STUDY", "BLIND"};
 
 void UI_Init(void) {
     consoleInit(GFX_TOP, &topConsole);
     consoleInit(GFX_BOTTOM, &bottomConsole);
+    needsRedraw = true;
+    lastPly = -1;
 }
 
 UIMode UI_GetMode(void) { return mode; }
@@ -29,11 +33,14 @@ static int sq_from_touch(touchPosition t) {
 
 void UI_Update(ChessState *g, u32 down, u32 held) {
     (void)held;
+    if (!down && g->ply == lastPly) return;
+    needsRedraw = true;
+
     if (down & KEY_X) { mode = (UIMode)((mode + 1) % 4); selected = -1; }
     if (down & KEY_Y) { theme = (theme + 1) % 5; profile.theme = theme; }
     if (down & KEY_L) { Engine_SetStyle((EngineStyle)((Engine_GetStyle() + 1) % 3)); }
-    if (down & KEY_R) { Chess_Init(g); selected = -1; }
-    if (mode == MODE_BLINDFOLD && drill > 0) drill--;
+    if (down & KEY_R) { Chess_Init(g); selected = -1; lastPly = -1; }
+    if (mode == MODE_BLINDFOLD && drill > 0 && down) drill--;
 
     if (down & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) {
         if (down & KEY_LEFT && (cursor % 8) > 0) cursor--;
@@ -75,53 +82,59 @@ void UI_Update(ChessState *g, u32 down, u32 held) {
 }
 
 void UI_Draw(const ChessState *g, bool sdReady) {
+    if (!needsRedraw && g->ply == lastPly) return;
+    needsRedraw = false;
+    lastPly = g->ply;
+
     consoleSelect(&topConsole);
     consoleClear();
     printf("Magician & Boa: LinkHub Chess Studio\n");
-    printf("%-16s  %d Elo   Flair: %s\n", profile.username, profile.elo, profile.flair == 0 ? "Magician" : "Boa");
-    printf("PFP: [retro pixel]   Style: %s\n",
+    printf("%s | %d Elo | Flair: %s\n",
+           profile.username, profile.elo, profile.flair == 0 ? "Magician" : "Boa");
+    printf("Style: %s\n",
            Engine_GetStyle() == STYLE_TAL ? "Mikhail Tal" :
            Engine_GetStyle() == STYLE_KARPOV ? "Anatoly Karpov" : "Gotham Trainer");
 
     int eval = Engine_Evaluation(g);
-    printf("Eval: %+.2f  [", (float)eval / 100.0f);
+    printf("Eval: %+.2f [", (float)eval / 100.0f);
     int bar = eval / 200;
-    if (bar > 12) bar = 12;
-    if (bar < -12) bar = -12;
-    for (int i = -12; i < 12; i++) putchar(i < bar ? '#' : (i == bar ? '|' : '.'));
+    if (bar > 10) bar = 10;
+    if (bar < -10) bar = -10;
+    for (int i = -10; i < 10; i++) putchar(i < bar ? '#' : (i == bar ? '|' : '.'));
     printf("]\n");
 
-    printf("Moves: %s\n", g->san[0] ? g->san : "1. (start)");
-    printf("Mode: %s   %s   Theme: %s\n", modes[mode], g->gameOver ? "GAME OVER" : "Your turn", themes[theme]);
-    printf("X mode  Y theme  L style  R reset  START quit\n");
+    size_t sanLen = strlen(g->san);
+    const char *sanView = sanLen > 38 ? g->san + (sanLen - 38) : g->san;
+    printf("Moves: %s\n", g->san[0] ? sanView : "1. (start)");
+    printf("Mode: %s | %s | Theme: %s\n",
+           modes[mode], g->gameOver ? "GAME OVER" : "Your turn", themes[theme]);
+    printf("X:Mode Y:Theme L:Style R:Reset START:Quit\n");
 
     consoleSelect(&bottomConsole);
     consoleClear();
-    printf("       A   B   C   D   E   F   G   H\n");
+    printf("     A  B  C  D  E  F  G  H\n");
     ChessMove legal[256];
     int n = Chess_GenerateLegal(g, legal, 256);
 
     for (int r = 7; r >= 0; r--) {
-        printf("    %d  ", r + 1);
+        printf("  %d ", r + 1);
         for (int f = 0; f < 8; f++) {
             int sq = r * 8 + f, p = g->board[sq];
             bool dark = ((r + f) & 1) != 0;
             char bg = dark ? '#' : '.';
             char ch = p ? Chess_PieceChar(p) : bg;
             if (p < 0 && ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
-            if (sq == cursor) printf("[%c] ", ch);
-            else if (selected == sq) printf("{%c} ", ch);
-            else printf(" %c  ", ch);
+            if (sq == cursor) printf("[%c]", ch);
+            else if (selected == sq) printf("{%c}", ch);
+            else printf(" %c ", ch);
         }
         printf(" %d\n", r + 1);
     }
-    printf("       A   B   C   D   E   F   G   H\n");
+    printf("     A  B  C  D  E  F  G  H\n");
 
     int legalCount = 0;
     for (int i = 0; i < n; i++) if (legal[i].from == selected) legalCount++;
-    printf("Legal dots: %d   Capture rings: shown on target squares\n", legalCount);
-    printf("Check: %s   Theme: %s\n", Chess_InCheck(g, g->sideToMove) ? "YES" : "no", themes[theme]);
-    printf("Tabs: PLAY | PUZZLE | STUDY | DRILL   (%d sec)\n", drill);
-    printf("A/touch select-move  D-pad move  B cancel\n");
-    printf("Storage: %s   Export on exit\n", sdReady ? "SD ready" : "SD offline");
+    printf("Legal: %d | Check: %s\n", legalCount, Chess_InCheck(g, g->sideToMove) ? "YES" : "no");
+    printf("A/Touch:Move B:Cancel D-pad:Cursor\n");
+    printf("SD: %s | PGN saves on exit\n", sdReady ? "Ready" : "Offline");
 }
