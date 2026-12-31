@@ -16,22 +16,27 @@ jobs:
     env:
       DEVKITPRO: /opt/devkitpro
       DEVKITARM: /opt/devkitpro/devkitARM
+      CTRULIB: /opt/devkitpro/libctru
       PATH: /opt/devkitpro/devkitARM/bin:/opt/devkitpro/tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Normalize line endings & verify toolchain
+      - name: Ensure libctru is installed & verify toolchain
         shell: bash
         run: |
           set -euo pipefail
+          if [ ! -f /opt/devkitpro/libctru/include/3ds.h ]; then
+            dkp-pacman -Sy --noconfirm 3ds-dev || pacman -Sy --noconfirm 3ds-dev
+          fi
           if command -v dos2unix >/dev/null 2>&1; then
             dos2unix Makefile .github/workflows/build.yml 2>/dev/null || true
           else
             sed -i 's/\r$//' Makefile .github/workflows/build.yml 2>/dev/null || true
           fi
           arm-none-eabi-gcc --version
+          ls -la /opt/devkitpro/libctru/include/3ds.h
           ls -la /opt/devkitpro/devkitARM/arm-none-eabi/lib/3dsx.specs
           ls -la /opt/devkitpro/tools/bin/3dsxtool
 
