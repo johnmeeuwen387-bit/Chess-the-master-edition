@@ -4,39 +4,39 @@
 #include <stdbool.h>
 #include "chess.h"
 
-#define REVIEW_MAX_MOVES 256
-
 typedef enum {
-    MOVE_TAG_NONE = 0,
-    MOVE_TAG_BRILLIANT,
-    MOVE_TAG_BEST,
-    MOVE_TAG_GOOD,
-    MOVE_TAG_INACCURACY,
-    MOVE_TAG_MISTAKE,
-    MOVE_TAG_BLUNDER
-} MoveTag;
+    MOVE_CLASS_NONE = 0,
+    MOVE_CLASS_BRILLIANT,
+    MOVE_CLASS_BEST,
+    MOVE_CLASS_GOOD,
+    MOVE_CLASS_INACCURACY,
+    MOVE_CLASS_MISTAKE,
+    MOVE_CLASS_BLUNDER
+} MoveClass;
 
 typedef struct {
-    int ply;
-    int sideMoved;
+    char san[16];
     int evalBefore;
     int evalAfter;
-    int delta;
-    bool sacrificedMaterial;
-    MoveTag tag;
-    char san[16];
+    MoveClass cls;
+    ChessState snapshot;
 } ReviewEntry;
 
 typedef struct {
+    ReviewEntry entries[256];
     int count;
     int cursor;
-    ReviewEntry entries[REVIEW_MAX_MOVES];
+    ChessState startSnapshot;
+    bool hasStart;
 } ReviewLog;
 
-void Review_Reset(ReviewLog *log);
-void Review_Record(ReviewLog *log, int ply, int evalBefore, int evalAfter, const char *san);
-void Review_RecordEx(ReviewLog *log, int ply, int sideMoved, int evalBefore, int evalAfter,
-                     bool sacrificedMaterial, const char *san);
-const char *Review_TagName(MoveTag tag);
+void Review_Init(ReviewLog *log);
+void Review_SetStart(ReviewLog *log, const ChessState *start);
+void Review_Record(ReviewLog *log, const ChessState *before, const ChessState *after, const char *san);
+void Review_Step(ReviewLog *log, int delta);
+int Review_JumpNextBlunder(ReviewLog *log);
+const ChessState *Review_GetBoardAtCursor(const ReviewLog *log);
+float Review_ComputeAccuracy(const ReviewLog *log, int side);
+const char *Review_ClassLabel(MoveClass cls);
 
 #endif
