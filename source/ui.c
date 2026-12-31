@@ -76,32 +76,63 @@ static const char *promo_name(int p) {
 
 static void play_piece_cue(int pieceType, bool isCapture, bool isCastle, bool inCheck, ChessResult res) {
     if (res == RESULT_CHECKMATE_WHITE || res == RESULT_CHECKMATE_BLACK) {
-        Audio_PlayCue(AUDIO_CUE_MATE, 0.95f);
+        if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/mate.wav", 0.95f)) {
+            Audio_PlayCue(AUDIO_CUE_MATE, 0.95f);
+        }
         return;
     }
     if (res == RESULT_STALEMATE || res == RESULT_DRAW_50MOVE || res == RESULT_DRAW_INSUFFICIENT) {
-        Audio_PlayCue(AUDIO_CUE_DRAW, 0.85f);
+        if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/draw.wav", 0.85f)) {
+            Audio_PlayCue(AUDIO_CUE_DRAW, 0.85f);
+        }
         return;
     }
     if (inCheck) {
-        Audio_PlayCue(AUDIO_CUE_CHECK, 0.92f);
+        if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/check.wav", 0.92f)) {
+            Audio_PlayCue(AUDIO_CUE_CHECK, 0.92f);
+        }
         return;
     }
     if (isCastle) {
-        Audio_PlayWav("sdmc:/3ds/magician_boa/sfx/castle.wav", 0.90f);
+        if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/castle.wav", 0.90f)) {
+            Audio_PlayCue(AUDIO_CUE_CASTLE, 0.90f);
+        }
         return;
     }
     if (isCapture) {
-        Audio_PlayWav("sdmc:/3ds/magician_boa/sfx/capture.wav", 0.90f);
+        if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/capture.wav", 0.90f)) {
+            Audio_PlayCue(AUDIO_CUE_CAPTURE, 0.90f);
+        }
         return;
     }
+
     switch (pieceType) {
-        case 2: Audio_PlayCue(AUDIO_CUE_KNIGHT, 0.85f); break;
-        case 3: Audio_PlayCue(AUDIO_CUE_BISHOP, 0.85f); break;
-        case 4: Audio_PlayCue(AUDIO_CUE_ROOK, 0.85f);   break;
-        case 5: Audio_PlayCue(AUDIO_CUE_QUEEN, 0.88f);  break;
-        case 6: Audio_PlayCue(AUDIO_CUE_KING, 0.88f);   break;
-        default: Audio_PlayWav("sdmc:/3ds/magician_boa/sfx/move.wav", 0.82f); break;
+        case 2:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/knight.wav", 0.85f))
+                Audio_PlayCue(AUDIO_CUE_KNIGHT, 0.85f);
+            break;
+        case 3:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/bishop.wav", 0.85f))
+                Audio_PlayCue(AUDIO_CUE_BISHOP, 0.85f);
+            break;
+        case 4:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/rook.wav", 0.85f))
+                Audio_PlayCue(AUDIO_CUE_ROOK, 0.85f);
+            break;
+        case 5:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/queen.wav", 0.88f))
+                Audio_PlayCue(AUDIO_CUE_QUEEN, 0.88f);
+            break;
+        case 6:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/king.wav", 0.88f))
+                Audio_PlayCue(AUDIO_CUE_KING, 0.88f);
+            break;
+        default:
+            if (!Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/pawn.wav", 0.82f) &&
+                !Audio_TryPlayWav("sdmc:/3ds/magician_boa/sfx/move.wav", 0.82f)) {
+                Audio_PlayCue(AUDIO_CUE_PAWN, 0.82f);
+            }
+            break;
     }
 }
 
