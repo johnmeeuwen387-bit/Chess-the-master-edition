@@ -4,32 +4,36 @@
 
 static const ChessPuzzle kPuzzles[4] = {
     {
+        1,
         "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3",
         "f3g5",
         "Tal warp: aim at f7"
     },
     {
+        2,
         "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
         "h5f7",
         "Queen check on f7"
     },
     {
+        3,
         "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
         "e1e8",
         "Back-rank invasion"
     },
     {
+        4,
         "r2qkb1r/ppp2ppp/2n5/3pP1B1/3P4/2N5/PPP2PPP/R2QKBNR b KQkq - 0 6",
-        "f7f6",
+        "d8g5",
         "Challenge the bishop"
     }
 };
 
 static const char *kStudyLines[4][6] = {
     { "e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "" },
+    { "d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "" },
     { "e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "" },
-    { "d2d4", "g8f6", "c1f4", "e7e6", "e2e3", "" },
-    { "e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "" }
+    { "g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "" }
 };
 
 static void move_to_uci(ChessMove m, char out[8]) {
@@ -38,107 +42,107 @@ static void move_to_uci(ChessMove m, char out[8]) {
     out[2] = (char)('a' + (m.to % 8));
     out[3] = (char)('1' + (m.to / 8));
     if (m.promo >= 2 && m.promo <= 5) {
-        char p = 'q';
-        if (m.promo == 2) p = 'n';
-        else if (m.promo == 3) p = 'b';
-        else if (m.promo == 4) p = 'r';
-        out[4] = p;
+        static const char pc[6] = {0, 0, 'n', 'b', 'r', 'q'};
+        out[4] = pc[m.promo];
         out[5] = '\0';
     } else {
         out[4] = '\0';
     }
 }
 
+void Modes_Init(ModeState *m) {
+    memset(m, 0, sizeof(*m));
+    m->rushTimerSec = 90;
+    m->puzzleCount = 4;
+    memcpy(m->puzzles, kPuzzles, sizeof(kPuzzles));
+    snprintf(m->lastBlindSan, sizeof(m->lastBlindSan), "-");
+}
+
 void Clock_Init(ClockState *c, int baseSec, int incrementSec) {
-    if (!c) return;
     c->whiteMs = baseSec * 1000;
     c->blackMs = baseSec * 1000;
-    c->incrementSec = incrementSec;
+    c->incrementMs = incrementSec * 1000;
+    c->flaggedSide = 0;
 }
 
 void Clock_OnMove(ClockState *c, int sideJustMoved) {
-    if (!c) return;
-    int incMs = c->incrementSec * 1000;
-    if (sideJustMoved == SIDE_WHITE) c->whiteMs += incMs;
+    int incMs = c->incrementMs;
+    if (sideJustMoved > 0) c->whiteMs += incMs;
     else c->blackMs += incMs;
 }
 
-void Modes_Init(ModeState *m) {
-    if (!m) return;
-    memset(m, 0, sizeof(*m));
-    m->rushTimerSec = 180;
-    m->boardHidden = false;
-    strcpy(m->lastBlindSan, "-");
+void Clock_Tick(ClockState *c, int sideToMove, int elapsedMs) {
+    if (c->flaggedSide != 0) return;
+    if (sideToMove > 0) {
+        c->whiteMs -= elapsedMs;
+        if (c->whiteMs <= 0) { c->whiteMs = 0; c->flaggedSide = 1; }
+    } else {
+        c->blackMs -= elapsedMs;
+        if (c->blackMs <= 0) { c->blackMs = 0; c->flaggedSide = -1; }
+    }
 }
 
 void Modes_Enter(ModeState *m, UIMode mode, ChessState *game) {
-    if (!m) return;
+    m->boardHidden = (mode == MODE_BLIND);
     if (mode == MODE_PUZZLES) {
-        m->rushTimerSec = 180;
+        m->rushTimerSec = 90;
         m->rushScore = 0;
         m->puzzleStreak = 0;
-        m->puzzleIndex = 0;
-        if (game) Chess_LoadFEN(game, kPuzzles[0].fen);
-        m->boardHidden = false;
+        m->currentPuzzleIdx = 0;
+        Chess_LoadFEN(game, kPuzzles[0].fen);
     } else if (mode == MODE_STUDY) {
         m->studyPly = 0;
         m->studyCompleted = false;
-        if (game) Chess_Init(game);
-        m->boardHidden = false;
+        Chess_Init(game);
     } else if (mode == MODE_BLIND) {
+        m->blindPoints = 0;
         m->boardHidden = true;
-    } else {
-        m->boardHidden = false;
     }
 }
 
 void Modes_Tick(ModeState *m, int elapsedMs) {
-    if (!m || elapsedMs <= 0) return;
     static int accumMs = 0;
     accumMs += elapsedMs;
-    if (accumMs >= 1000) {
+    while (accumMs >= 1000) {
         accumMs -= 1000;
         if (m->rushTimerSec > 0) m->rushTimerSec--;
     }
 }
 
 const ChessPuzzle *Modes_GetPuzzle(const ModeState *m) {
-    if (!m) return &kPuzzles[0];
-    return &kPuzzles[m->puzzleIndex % 4];
+    return &kPuzzles[m->currentPuzzleIdx % 4];
 }
 
 bool Modes_CheckPuzzleMove(ModeState *m, ChessMove move, ChessState *game) {
-    if (!m || !game) return false;
-    const ChessPuzzle *p = Modes_GetPuzzle(m);
     char uci[8];
     move_to_uci(move, uci);
-
-    if (strncmp(uci, p->bestUci, 4) == 0 && Chess_ApplyMoveEx(game, &move, move.promo)) {
+    const ChessPuzzle *p = Modes_GetPuzzle(m);
+    if (strcmp(uci, p->bestUci) == 0) {
         m->puzzleStreak++;
-        m->rushScore += 1 + (m->puzzleStreak / 3);
+        m->rushScore += 10 + (m->puzzleStreak / 3) * 5;
         if (m->rushScore > m->rushBest) m->rushBest = m->rushScore;
-        m->puzzleIndex = (m->puzzleIndex + 1) % 4;
-        Chess_LoadFEN(game, kPuzzles[m->puzzleIndex].fen);
+        m->rushTimerSec += 5;
+        m->currentPuzzleIdx = (m->currentPuzzleIdx + 1) % 4;
+        Chess_LoadFEN(game, kPuzzles[m->currentPuzzleIdx].fen);
         return true;
     }
-
     m->puzzleStreak = 0;
     m->rushTimerSec = (m->rushTimerSec > 10) ? (m->rushTimerSec - 10) : 0;
     return false;
 }
 
 bool Modes_CheckStudyMove(ModeState *m, ChessMove move, ChessState *game) {
-    if (!m || !game || m->studyCompleted) return false;
-    const char *expected = kStudyLines[m->studyLine % 4][m->studyPly];
-    if (!expected || expected[0] == '\0') {
+    (void)game;
+    char uci[8];
+    move_to_uci(move, uci);
+    const char *expected = kStudyLines[m->studyLineIdx % 4][m->studyPly];
+    if (expected[0] == '\0') {
         m->studyCompleted = true;
         return true;
     }
-    char uci[8];
-    move_to_uci(move, uci);
     if (strcmp(uci, expected) == 0) {
         m->studyPly++;
-        if (kStudyLines[m->studyLine % 4][m->studyPly][0] == '\0') {
+        if (kStudyLines[m->studyLineIdx % 4][m->studyPly][0] == '\0') {
             m->studyCompleted = true;
         }
         return true;
@@ -147,14 +151,44 @@ bool Modes_CheckStudyMove(ModeState *m, ChessMove move, ChessState *game) {
 }
 
 void Modes_RevealBlind(ModeState *m) {
-    if (!m) return;
     m->boardHidden = false;
     if (m->blindPoints > 0) m->blindPoints--;
 }
 
 const char *Modes_BlindRank(int points) {
-    if (points >= 40) return "GRANDMASTER";
-    if (points >= 25) return "LINKHUB ACE";
-    if (points >= 12) return "COMET SCOUT";
+    if (points >= 40) return "GRANDMASTER ECHO";
+    if (points >= 25) return "GOTHAM TACTICIAN";
+    if (points >= 12) return "STARLIGHT SCOUT";
     return "CADET";
+}
+
+bool Modes_PickBotOpeningMove(BotId style, const ChessState *game, ChessMove *outMove) {
+    if (!game || !outMove) return false;
+    if (game->sideToMove != SIDE_BLACK) return false;
+
+    ChessMove legal[256];
+    int count = Chess_GenerateLegal(game, legal, 256);
+    if (count <= 0) return false;
+
+    const char *target = NULL;
+    if (game->moveCount == 1) {
+        if (style == BOT_TAL_1100) target = "c7c5";
+        else if (style == BOT_KARPOV_1400) target = "e7e5";
+        else target = "e7e5";
+    } else if (game->moveCount == 3) {
+        if (style == BOT_KARPOV_1400) target = "g8f6";
+        else target = "b8c6";
+    }
+
+    if (target) {
+        for (int i = 0; i < count; i++) {
+            char uci[8];
+            move_to_uci(legal[i], uci);
+            if (strcmp(uci, target) == 0) {
+                *outMove = legal[i];
+                return true;
+            }
+        }
+    }
+    return false;
 }
