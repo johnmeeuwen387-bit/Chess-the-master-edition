@@ -8,16 +8,11 @@
 #include "ui.h"
 
 int main(void) {
-    Result rc = gfxInitDefault();
-    if (R_FAILED(rc)) return 1;
+    gfxInitDefault();
 
     UI_Init();
 
-    rc = sdmcInit();
-    bool sdReady = R_SUCCEEDED(rc);
-    if (sdReady && !Storage_Init()) {
-        sdReady = false;
-    }
+    bool sdReady = Storage_Init();
 
     ChessState game;
     Chess_Init(&game);
@@ -49,7 +44,6 @@ int main(void) {
         if (Storage_SaveProfile(UI_GetProfile()) && game.ply > 0) {
             Storage_ExportPGN(&game);
         }
-        sdmcExit();
     }
 
     gfxExit();
