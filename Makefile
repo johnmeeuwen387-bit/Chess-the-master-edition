@@ -5,7 +5,6 @@ endif
 DEVKITPRO ?= /opt/devkitpro
 CTRULIB   ?= $(DEVKITPRO)/libctru
 
-# Detect libctru include directory across common devkitPro container layouts
 CTRU_INC := $(firstword $(wildcard \
 	$(CTRULIB)/include \
 	$(DEVKITPRO)/libctru/include \
@@ -31,7 +30,7 @@ CFLAGS      := -g -Wall -Wextra -O2 -mword-relocations $(ARCH) $(foreach dir,$(I
 CXXFLAGS    := $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS     := -g $(ARCH)
 LDFLAGS     := -specs=3dsx.specs -g $(ARCH) $(if $(CTRU_LIB),-L$(CTRU_LIB),) -L$(DEVKITPRO)/portlibs/3ds/lib
-LIBS        := -lcitro2d -lcitro3d -lndsp -lctru -lm
+LIBS        := -lcitro2d -lcitro3d -lctru -lm
 
 CFILES      := $(wildcard $(SOURCES)/*.c)
 OFILES      := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES))
